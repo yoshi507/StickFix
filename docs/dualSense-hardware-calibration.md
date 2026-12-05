@@ -16,7 +16,7 @@
 6. Saving sends the NVS unlock command once, then the lock command. If the lock response is uncertain, the app marks NVS state unknown and stops; unlock is never retried.
 7. The app queries NVS again and reports completion only if it reports locked.
 
-The GTK wizard closes the evdev handle before claiming the USB interface, then reopens the input device when the wizard exits. The range phase is timed and asks the user to confirm the required rotations; it does not independently measure the stick trajectory yet.
+The GTK wizard closes the evdev handle before claiming the USB interface, then reopens the input device when the wizard exits. The range phase reads the DualSense USB input report and requires all four stick axes to reach both ends of their travel, with at least 100 samples over a minimum 15-second capture.
 
 ## Protocol references
 
@@ -29,7 +29,7 @@ These projects reverse-engineer undocumented Sony controller commands. The origi
 ## Safety limits
 
 - The old calibration is not backed up or restorable by StickFix.
-- Range coverage is guided and user-confirmed, not independently measured by StickFix.
+- Range coverage is measured from the USB input stream, but the wizard cannot prove the user completed two full rotations; it checks the extrema of all four axes.
 - StickFix does not read back calibration bytes after saving. A final NVS-locked status verifies the memory lock state, not the contents of the saved calibration.
 - If a calibration phase is interrupted, the controller may retain an open session. The UI tells the user to power it off (hold PS for 10 seconds) before trying again.
 - If the NVS state becomes unknown, do not retry unlock or begin another calibration.
