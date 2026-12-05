@@ -20,7 +20,7 @@ def _message(parent, title, body, buttons=Gtk.ButtonsType.OK, kind=Gtk.MessageTy
     return response
 
 
-def _range_dialog(parent):
+def _range_dialog(parent, session):
     dialog = Gtk.Dialog(title="Calibrate stick range", transient_for=parent, modal=True)
     dialog.add_button("Finish range calibration", Gtk.ResponseType.OK)
     dialog.add_button("Stop", Gtk.ResponseType.CANCEL)
@@ -28,43 +28,70 @@ def _range_dialog(parent):
     finish.set_sensitive(False)
     content = dialog.get_content_area()
     label = Gtk.Label(label="""Slowly rotate BOTH sticks around their full circular edge.
-Do at least two complete rotations in each direction.
+Complete at least two rotations in each direction.
 
-Keep the controller connected. The finish button unlocks after 15 seconds.""")
+StickFix is reading the controller's USB input stream. Finish unlocks only after
+15 seconds AND all four axes have reached both sides of their travel.""")
     label.set_margin_top(18)
-    label.set_margin_bottom(18)
+    label.set_margin_bottom(12)
     label.set_margin_start(18)
     label.set_margin_end(18)
     content.pack_start(label, True, True, 0)
     progress = Gtk.ProgressBar()
     content.pack_start(progress, False, False, 8)
-    completed = Gtk.CheckButton(
-        label="I completed at least two full rotations in each direction with BOTH sticks."
-    )
-    content.pack_start(completed, False, False, 8)
+    detail = Gtk.Label(label="Waiting for stick movement…")
+    detail.set_xalign(0)
+    detail.set_margin_start(18)
+    detail.set_margin_end(18)
+    content.pack_start(detail, False, False, 8)
+
+    extrema = [[255, 0] for _ in range(4)]
+    samples = {"count": 0}
     started = time.monotonic()
-    elapsed_enough = {"value": False}
-
-    def update_finish(*_):
-        finish.set_sensitive(elapsed_enough["value"] and completed.get_active())
-
-    completed.connect("toggled", update_finish)
+    failure = {"error": None}
 
     def tick():
         elapsed = time.monotonic() - started
-        progress.set_fraction(min(1.0, elapsed / 15.0))
-        progress.set_text(f"{max(0, 15 - int(elapsed))} seconds remaining")
-        progress.set_show_text(True)
-        if elapsed >= 15:
-            elapsed_enough["value"] = True
-            update_finish()
+        try:
+            values = session.read_sticks(timeout=1)
+        except Exception as exc:
+            failure["error"] = exc
+            dialog.response(Gtk.ResponseType.CANCEL)
             return False
+
+        if values is not None:
+            samples["count"] += 1
+            for index, value in enumerate(values):
+                extrema[index][0] = min(extrema[index][0], value)
+                extrema[index][1] = max(extrema[index][1], value)
+
+        names = ("LX", "LY", "RX", "RY")
+        reached = [
+            low <= 32 and high >= 223
+            for low, high in extrema
+        ]
+        detail.set_text("   ".join(
+            f"{name} {extrema[i][0]:03d}–{extrema[i][1]:03d}"
+            for i, name in enumerate(names)
+        ) + f"   ·   {samples['count']} samples")
+
+        ready = elapsed >= 15 and samples["count"] >= 100 and all(reached)
+        finish.set_sensitive(ready)
+        progress.set_fraction(min(1.0, elapsed / 30.0))
+        progress.set_text(
+            "Range coverage complete" if ready else
+            f"{max(0, 15 - int(elapsed))}s minimum · "
+            f"{sum(reached)}/4 axes covered"
+        )
+        progress.set_show_text(True)
         return True
 
-    GLib.timeout_add(100, tick)
+    GLib.timeout_add(20, tick)
     dialog.show_all()
     response = dialog.run()
     dialog.destroy()
+    if failure["error"] is not None:
+        raise CalibrationError(f"USB stick-input monitoring failed: {failure['error']}") from failure["error"]
     return response == Gtk.ResponseType.OK
 
 
@@ -108,14 +135,18 @@ Continue only if you accept these risks.""",
             "Centre calibration",
             """Place the controller flat and leave BOTH sticks completely untouched.
 
-StickFix will start centre capture, sample the resting position three times, and ask the controller to accept the centre values.""",
+StickFix first checks the live USB stick readings for stability. If the sticks are moving, it will refuse to start centre calibration.""",
             Gtk.ButtonsType.OK_CANCEL,
             Gtk.MessageType.INFO,
         ) != Gtk.ResponseType.OK:
             return False
 
         if on_status:
-            on_status("Capturing stick centre…")
+            on_status("Checking that the sticks are stationary…")
+        stable_samples = session.check_center_stable()
+        if on_status:
+            on_status(f"Centre stable ({stable_samples} samples). Capturing…")
+
         phase_incomplete = True
         session.begin_center()
         for _ in range(3):
@@ -127,9 +158,9 @@ StickFix will start centre capture, sample the resting position three times, and
         if _message(
             parent,
             "Range calibration",
-            """Next, both sticks need to travel through their full range. Rotate them slowly around the outer edge, not just to the four cardinal directions.
+            """Next, both sticks need to travel through their full range. Rotate them slowly around the outer edge, completing at least two full rotations in each direction.
 
-Start the 15-second range capture?""",
+StickFix will monitor all four axes and will not enable Finish until each axis reaches both ends of its travel.""",
             Gtk.ButtonsType.OK_CANCEL,
             Gtk.MessageType.INFO,
         ) != Gtk.ResponseType.OK:
@@ -138,10 +169,14 @@ Start the 15-second range capture?""",
             )
 
         if on_status:
-            on_status("Capturing full stick range…")
+            on_status("Capturing and measuring full stick range…")
+        # Confirm the interrupt input endpoint is available before opening the
+        # range session; a missing stream must not leave a half-started session.
+        if session.read_sticks(timeout=1000) is None:
+            raise CalibrationError("No DualSense USB stick-input report arrived. Range calibration was not started.")
         phase_incomplete = True
         session.begin_range()
-        if not _range_dialog(parent):
+        if not _range_dialog(parent, session):
             raise CalibrationError(
                 "Range capture was interrupted. The controller may have an open calibration session. Power it off (hold PS for 10 seconds) before reconnecting or trying again."
             )
