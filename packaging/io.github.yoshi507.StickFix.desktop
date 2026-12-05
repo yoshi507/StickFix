@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=StickFix
+Comment=Diagnose controller stick drift on Linux
+Exec=stickfix
+Icon=io.github.yoshi507.StickFix
+Terminal=false
+Type=Application
+Categories=Utility;Game;
+Keywords=controller;gamepad;joystick;drift;DualSense;
