@@ -45,8 +45,18 @@ def _range_dialog(parent):
     label.set_margin_end(18)
     content.pack_start(label, True, True, 0)
     progress = Gtk.ProgressBar()
-    content.pack_start(progress, False, False, 12)
+    content.pack_start(progress, False, False, 8)
+    completed = Gtk.CheckButton(
+        label="I completed at least two full rotations in each direction with BOTH sticks."
+    )
+    content.pack_start(completed, False, False, 8)
     started = time.monotonic()
+    elapsed_enough = {"value": False}
+
+    def update_finish(*_):
+        finish.set_sensitive(elapsed_enough["value"] and completed.get_active())
+
+    completed.connect("toggled", update_finish)
 
     def tick():
         elapsed = time.monotonic() - started
@@ -54,10 +64,10 @@ def _range_dialog(parent):
         progress.set_text(f"{max(0, 15 - int(elapsed))} seconds remaining")
         progress.set_show_text(True)
         if elapsed >= 15:
-            finish.set_sensitive(True)
+            elapsed_enough["value"] = True
+            update_finish()
             return False
         return True
-
     GLib.timeout_add(100, tick)
     dialog.show_all()
     response = dialog.run()
@@ -122,8 +132,8 @@ def run_hardware_calibration(parent, on_status=None):
 
         if on_status:
             on_status("Capturing stick centre…")
-        session.begin_center()
         phase_incomplete = True
+        session.begin_center()
         for _ in range(3):
             session.sample_center()
             time.sleep(0.15)
@@ -149,8 +159,8 @@ Start the 15-second range capture?",
 
         if on_status:
             on_status("Capturing full stick range…")
-        session.begin_range()
         phase_incomplete = True
+        session.begin_range()
         if not _range_dialog(parent):
             raise CalibrationError(
                 "Range capture was interrupted. The controller may have an open "
