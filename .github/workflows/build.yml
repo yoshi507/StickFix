@@ -7,6 +7,7 @@ on:
   workflow_dispatch:
   release:
     types: [published]
+# Release trigger is gated by both Linux package and Flatpak build jobs.
 permissions:
   contents: write
 jobs:
