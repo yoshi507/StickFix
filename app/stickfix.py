@@ -425,6 +425,8 @@ class Window(Gtk.ApplicationWindow):
         if hasattr(self, "calibrate_btn"):
             self.calibrate_btn.set_sensitive(True)
         self.centres = {}
+        self.calibration_started = None
+        self.calibration_samples = {"lx": [], "ly": [], "rx": [], "ry": []}
         if self.device: self.device.close(); self.device=None
 
     def poll(self):
