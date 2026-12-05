@@ -200,10 +200,20 @@ class DualSenseCalibration:
             raise UnsafeState("Centre sampling has not been started.")
         return self._send_calibration_command(3, self.TARGET_CENTRE)
 
+    def _finish_calibration(self, target: int) -> None:
+        self.set_feature_report(0x82, bytes((2, 1, target)))
+        raw = self.get_feature_report(0x83, 4)
+        expected = bytes((1, target, 1, 2))
+        if raw != expected:
+            raise ProtocolMismatch(
+                "The controller did not confirm calibration completion "
+                f"(target {target}, response {raw.hex()})."
+            )
+
     def finish_centre(self) -> None:
         if self.active_target != self.TARGET_CENTRE:
             raise UnsafeState("Centre calibration is not active.")
-        self.set_feature_report(0x82, bytes((2, 1, self.TARGET_CENTRE)))
+        self._finish_calibration(self.TARGET_CENTRE)
         self.active_target = None
 
     def begin_range(self) -> CalibrationStatus:
@@ -212,7 +222,7 @@ class DualSenseCalibration:
     def finish_range(self) -> None:
         if self.active_target != self.TARGET_RANGE:
             raise UnsafeState("Range calibration is not active.")
-        self.set_feature_report(0x82, bytes((2, 1, self.TARGET_RANGE)))
+        self._finish_calibration(self.TARGET_RANGE)
         self.active_target = None
 
     def start(self, target: str) -> CalibrationStatus:
