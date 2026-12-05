@@ -1,8 +1,8 @@
-"""Guarded USB protocol for standard Sony DualSense stick calibration.
+"""Experimental standard-DualSense USB calibration protocol.
 
-Protocol research credit: Paolo "the_al", dualshock-tools/ds4-tools.
-This module deliberately exposes individual, verified steps; the UI must obtain
-explicit confirmation before calling unlock_persistent().
+Protocol commands follow dualshock-tools/ds5-calibration-tool.py and the
+independently maintained Sense Calibrator implementation. This code is
+restricted to USB 054c:0ce6; it does not support Bluetooth or DualSense Edge.
 """
 from __future__ import annotations
 
@@ -11,28 +11,31 @@ from typing import Protocol
 
 SONY_VID = 0x054C
 DUALSENSE_PID = 0x0CE6
-DUALSENSE_EDGE_PID = 0x0DF2
 USB_INTERFACE = 0
-HID_GET_REPORT = 0x01
-HID_SET_REPORT = 0x09
-HID_CLASS_INTERFACE_IN = 0xA1
-HID_CLASS_INTERFACE_OUT = 0x21
+GET_REPORT = 0x01
+SET_REPORT = 0x09
+CLASS_INTERFACE_IN = 0xA1
+CLASS_INTERFACE_OUT = 0x21
+
+NVS_LOCKED = 0x03030201
+NVS_UNLOCKED = 0x03030200
+NVS_PENDING_REBOOT = 0x15010100
 
 
 class CalibrationError(RuntimeError):
-    """Base error for controller protocol and safety failures."""
+    pass
 
 
 class UnsupportedController(CalibrationError):
-    """Raised unless the connected device is a standard DualSense."""
+    pass
 
 
 class ProtocolMismatch(CalibrationError):
-    """Raised when a controller response differs from the expected response."""
+    pass
 
 
 class UnsafeState(CalibrationError):
-    """Raised when an operation is attempted in an unsafe session state."""
+    pass
 
 
 class UsbTransport(Protocol):
@@ -46,233 +49,214 @@ class UsbTransport(Protocol):
 
 
 @dataclass(frozen=True)
-class CalibrationStatus:
-    target: str
-    ready: bool
-    raw: bytes
+class NvsStatus:
+    state: str
+    raw: int
 
 
 class DualSenseCalibration:
-    """One USB session. No writes occur until explicitly unlocked by the caller."""
+    """Synchronous, single-session USB protocol wrapper with fail-closed state."""
 
-    TARGET_CENTRE = 1
-    TARGET_RANGE = 2
-    @staticmethod
-    def EXPECTED_READY(target: int) -> bytes:
-        return bytes((1, target, 1, 0xFF))
-
-    def __init__(self, device: UsbTransport):
-        if getattr(device, "idVendor", None) != SONY_VID or getattr(device, "idProduct", None) != DUALSENSE_PID:
-            raise UnsupportedController(
-                "Only a standard DualSense (054C:0CE6) is supported. "
-                "DualSense Edge and other controllers are rejected."
-            )
+    def __init__(self, device: UsbTransport, usb_util=None):
+        if (getattr(device, "idVendor", None), getattr(device, "idProduct", None)) != (SONY_VID, DUALSENSE_PID):
+            raise UnsupportedController("Only a standard DualSense (USB 054c:0ce6) is supported.")
         self.device = device
-        self.unlocked = False
-        self.closed = False
-        self.active_target: int | None = None
+        self.usb_util = usb_util
         self.detached_kernel_driver = False
+        self.closed = False
+        self.poisoned = False
+        self.unlocked = False
+        self.nvs_unknown = False
+        self.active_target: int | None = None
 
     @classmethod
     def connect(cls, usb_module=None) -> "DualSenseCalibration":
-        """Find and claim a wired standard DualSense using PyUSB."""
         if usb_module is None:
             try:
-                import usb.core as usb_core
-                import usb.util as usb_util
+                import usb.core
+                import usb.util
             except ImportError as exc:
-                raise CalibrationError(
-                    "PyUSB is required. Install python3-usb (or python3-pyusb)."
-                ) from exc
+                raise CalibrationError("PyUSB is missing. Install python3-usb and reconnect.") from exc
+            usb_core, usb_util = usb.core, usb.util
         else:
             usb_core, usb_util = usb_module.core, usb_module.util
-
         device = usb_core.find(idVendor=SONY_VID, idProduct=DUALSENSE_PID)
         if device is None:
-            raise CalibrationError(
-                "No standard DualSense found over USB. Connect it with a data cable; "
-                "Bluetooth is not supported for hardware calibration."
-            )
+            raise CalibrationError("No standard DualSense found over USB. Bluetooth is not supported.")
+        session = cls(device, usb_util)
         try:
             device.set_configuration()
-            if device.is_kernel_driver_active(USB_INTERFACE):
-                device.detach_kernel_driver(USB_INTERFACE)
-                detached = True
-            else:
-                detached = False
+            try:
+                if device.is_kernel_driver_active(USB_INTERFACE):
+                    device.detach_kernel_driver(USB_INTERFACE)
+                    session.detached_kernel_driver = True
+            except (NotImplementedError, AttributeError):
+                pass
             usb_util.claim_interface(device, USB_INTERFACE)
         except Exception as exc:
-            raise CalibrationError(f"Could not claim the DualSense USB interface: {exc}") from exc
-
-        session = cls(device)
-        session.detached_kernel_driver = detached
-        session._usb_util = usb_util
+            try:
+                if session.detached_kernel_driver:
+                    device.attach_kernel_driver(USB_INTERFACE)
+            except Exception:
+                pass
+            raise CalibrationError(f"Could not claim the controller USB interface: {exc}") from exc
         return session
 
-    def _ensure_open(self):
+    def _ensure_ready(self):
         if self.closed:
-            raise UnsafeState("The USB calibration session is closed.")
+            raise UnsafeState("USB session is closed.")
+        if self.poisoned:
+            raise UnsafeState("The controller stopped responding. Power it off, reconnect, and start a new session.")
 
-    def get_feature_report(self, report_id: int, payload_size: int) -> bytes:
-        self._ensure_open()
-        response = self.device.ctrl_transfer(
-            HID_CLASS_INTERFACE_IN, HID_GET_REPORT, report_id,
-            USB_INTERFACE, payload_size + 1, timeout=1500
-        )
-        raw = bytes(response)
+    def _get(self, report_id: int, payload_size: int) -> bytes:
+        self._ensure_ready()
+        raw = bytes(self.device.ctrl_transfer(
+            CLASS_INTERFACE_IN, GET_REPORT, report_id, USB_INTERFACE,
+            payload_size + 1, timeout=1500
+        ))
         if len(raw) != payload_size + 1 or raw[0] != report_id:
-            raise ProtocolMismatch(
-                f"Feature report 0x{report_id:02X} had an unexpected length or report ID."
-            )
+            self.poisoned = True
+            raise ProtocolMismatch(f"Unexpected feature report 0x{report_id:02x} response.")
         return raw[1:]
 
-    def set_feature_report(self, report_id: int, payload: bytes) -> None:
-        self._ensure_open()
+    def _set(self, report_id: int, payload: bytes) -> None:
+        self._ensure_ready()
         packet = bytes((report_id,)) + bytes(payload)
-        written = self.device.ctrl_transfer(
-            HID_CLASS_INTERFACE_OUT, HID_SET_REPORT,
-            (3 << 8) | report_id, USB_INTERFACE, packet, timeout=1500
-        )
-        if written is not None and int(written) != len(packet):
-            raise ProtocolMismatch(
-                f"Controller accepted only {written} of {len(packet)} report bytes."
-            )
-
-    def _send_calibration_command(self, operation: int, target: int) -> CalibrationStatus:
-        if target not in (self.TARGET_CENTRE, self.TARGET_RANGE):
-            raise ValueError("Unknown calibration target.")
-        self.set_feature_report(0x82, bytes((operation, 1, target)))
-        raw = self.get_feature_report(0x83, 4)
-        expected = self.EXPECTED_READY(target)
-        if raw != expected:
-            raise ProtocolMismatch(
-                "The controller did not echo the expected calibration-ready state "
-                f"(target {target}, response {raw.hex()}). Operation stopped."
-            )
-        return CalibrationStatus(
-            target="centre" if target == self.TARGET_CENTRE else "range",
-            ready=True,
-            raw=raw,
-        )
-
-    def unlock_persistent(self, *, confirmed: bool = False) -> None:
-        """Unlock controller NVS. Caller must have shown an explicit warning."""
-        self._ensure_open()
-        if not confirmed:
-            raise UnsafeState("Persistent calibration requires explicit user confirmation.")
-        if self.unlocked:
-            raise UnsafeState("Persistent storage is already unlocked.")
-        # Reverse-engineered DualSense factory-service unlock sequence.
-        self.set_feature_report(0x80, bytes((3, 2, 101, 50, 64, 12)))
-        self.unlocked = True
         try:
-            status = self.read_nvs_status()
-            if status != "unlocked(permanent)":
-                raise ProtocolMismatch(
-                    f"Controller did not confirm NVS unlock (status: {status})."
-                )
+            written = self.device.ctrl_transfer(
+                CLASS_INTERFACE_OUT, SET_REPORT, (3 << 8) | report_id,
+                USB_INTERFACE, packet, timeout=1500
+            )
         except Exception:
-            # Best effort: never leave a possibly unlocked NVS session behind.
-            try:
-                self.lock_persistent()
-            finally:
-                raise
+            self.poisoned = True
+            raise
+        if written is not None and int(written) != len(packet):
+            self.poisoned = True
+            raise ProtocolMismatch(f"Short USB write for feature report 0x{report_id:02x}.")
 
-    def read_nvs_status(self) -> str:
-        """Read the controller's NVS mirror status using the research status command."""
-        self._ensure_open()
-        self.set_feature_report(0x80, bytes((3, 3)))
-        payload = self.get_feature_report(0x81, 64)
-        if len(payload) < 4:
-            raise ProtocolMismatch("NVS status report was too short.")
-        code = int.from_bytes(payload[:4], "big")
-        return {
-            0x03030200: "unlocked(permanent)",
-            0x03030201: "locked(temporary)",
-            0x15010100: "pending_reboot",
-        }.get(code, f"unknown({code:#010x})")
+    def _request(self, report_id: int, payload: bytes, response_id: int, response_size: int) -> bytes:
+        self._set(report_id, payload)
+        try:
+            return self._get(response_id, response_size)
+        except Exception:
+            self.poisoned = True
+            raise
 
-    def begin_centre(self) -> CalibrationStatus:
-        return self._send_calibration_command(1, self.TARGET_CENTRE)
+    def query_nvs_status(self) -> NvsStatus:
+        """Read NVS state; this sends only the documented status-query command."""
+        raw = self._request(0x80, bytes((3, 3)), 0x81, 64)
+        if len(raw) < 4:
+            self.poisoned = True
+            raise ProtocolMismatch("NVS status response was truncated.")
+        value = int.from_bytes(raw[:4], "big")
+        states = {
+            NVS_LOCKED: "locked",
+            NVS_UNLOCKED: "unlocked",
+            NVS_PENDING_REBOOT: "pending_reboot",
+        }
+        return NvsStatus(states.get(value, "unknown"), value)
 
-    def sample_centre(self) -> CalibrationStatus:
-        if self.active_target != self.TARGET_CENTRE:
-            raise UnsafeState("Centre sampling has not been started.")
-        return self._send_calibration_command(3, self.TARGET_CENTRE)
-
-    def _finish_calibration(self, target: int) -> None:
-        self.set_feature_report(0x82, bytes((2, 1, target)))
-        raw = self.get_feature_report(0x83, 4)
-        expected = bytes((1, target, 1, 2))
+    def _calibration_command(self, operation: int, target: int, expected_status: int) -> bytes:
+        raw = self._request(0x82, bytes((operation, 1, target)), 0x83, 4)
+        expected = bytes((1, target, 1, expected_status))
         if raw != expected:
             raise ProtocolMismatch(
-                "The controller did not confirm calibration completion "
-                f"(target {target}, response {raw.hex()})."
+                f"Calibration response mismatch (expected {expected.hex()}, got {raw.hex()}). "
+                "No further calibration commands will be sent."
             )
+        return raw
 
-    def finish_centre(self) -> None:
-        if self.active_target != self.TARGET_CENTRE:
+    def begin_center(self) -> None:
+        self._ensure_ready()
+        if self.active_target is not None:
+            raise UnsafeState("A calibration phase is already active.")
+        self._calibration_command(1, 1, 0xFF)
+        self.active_target = 1
+
+    def sample_center(self) -> None:
+        self._ensure_ready()
+        if self.active_target != 1:
+            raise UnsafeState("Centre calibration has not been started.")
+        self._calibration_command(3, 1, 0xFF)
+
+    def finish_center(self) -> None:
+        self._ensure_ready()
+        if self.active_target != 1:
             raise UnsafeState("Centre calibration is not active.")
-        self._finish_calibration(self.TARGET_CENTRE)
+        self._calibration_command(2, 1, 0x02)
         self.active_target = None
 
-    def begin_range(self) -> CalibrationStatus:
-        return self._send_calibration_command(1, self.TARGET_RANGE)
+    def begin_range(self) -> None:
+        self._ensure_ready()
+        if self.active_target is not None:
+            raise UnsafeState("A calibration phase is already active.")
+        self._calibration_command(1, 2, 0x01)
+        self.active_target = 2
 
     def finish_range(self) -> None:
-        if self.active_target != self.TARGET_RANGE:
+        self._ensure_ready()
+        if self.active_target != 2:
             raise UnsafeState("Range calibration is not active.")
-        self._finish_calibration(self.TARGET_RANGE)
+        self._calibration_command(2, 2, 0x02)
         self.active_target = None
 
-    def start(self, target: str) -> CalibrationStatus:
+    def _nvs_command(self, action: int, key: bytes | None = None) -> None:
+        payload = bytes((3, action)) + (key or b"")
+        raw = self._request(0x80, payload, 0x81, 64)
+        if not raw:
+            raise ProtocolMismatch("NVS command returned an empty response.")
+
+    def save_to_memory(self) -> NvsStatus:
+        """Persist current RAM calibration using the documented unlock→lock sequence."""
+        self._ensure_ready()
         if self.active_target is not None:
-            raise UnsafeState("Another calibration operation is already active.")
-        if target == "centre":
-            result = self.begin_centre()
-            self.active_target = self.TARGET_CENTRE
-        elif target == "range":
-            result = self.begin_range()
-            self.active_target = self.TARGET_RANGE
-        else:
-            raise ValueError("target must be 'centre' or 'range'")
-        return result
+            raise UnsafeState("Finish the active calibration phase before saving.")
+        before = self.query_nvs_status()
+        if before.state != "locked":
+            raise UnsafeState(f"Refusing to save: NVS is {before.state}, not confirmed locked.")
+        # Never retry unlock. If its response is lost, memory state is unknown.
+        try:
+            self._nvs_command(2, bytes((101, 50, 64, 12)))
+            self.unlocked = True
+        except Exception as exc:
+            self.nvs_unknown = True
+            raise CalibrationError("NVS unlock could not be confirmed. Stop; do not unplug or retry.") from exc
 
-    def sample(self) -> CalibrationStatus:
-        return self.sample_centre()
-
-    def finish(self) -> None:
-        if self.active_target == self.TARGET_CENTRE:
-            self.finish_centre()
-        elif self.active_target == self.TARGET_RANGE:
-            self.finish_range()
-        else:
-            raise UnsafeState("No calibration operation is active.")
-
-    def lock_persistent(self) -> None:
-        self._ensure_open()
-        if self.unlocked:
-            # Always attempt to re-lock, including after a failed calibration step.
-            self.set_feature_report(0x80, bytes((3, 1)))
+        try:
+            self._nvs_command(1)
             self.unlocked = False
-            status = self.read_nvs_status()
-            if status != "locked(temporary)":
-                raise ProtocolMismatch(
-                    f"Controller did not confirm NVS re-lock (status: {status})."
-                )
+        except Exception as first_error:
+            # Only retry the lock, never the unlock. A second failure means the
+            # controller's memory state cannot be established safely.
+            try:
+                self._nvs_command(1)
+                self.unlocked = False
+            except Exception as second_error:
+                self.nvs_unknown = True
+                raise CalibrationError(
+                    "NVS may still be unlocked. Keep the controller connected and power it off only "
+                    "using the recovery guidance; do not start another calibration."
+                ) from second_error
+
+        status = self.query_nvs_status()
+        if status.state != "locked":
+            self.nvs_unknown = True
+            raise CalibrationError(f"Save sequence ended with NVS state '{status.state}', not locked.")
+        return status
 
     def close(self) -> None:
         if self.closed:
             return
-        lock_error = None
+        # If the unlock succeeded but lock failed, one best-effort lock is safe.
+        if self.unlocked and not self.poisoned:
+            try:
+                self._nvs_command(1)
+                self.unlocked = False
+            except Exception:
+                self.nvs_unknown = True
         try:
-            self.lock_persistent()
-        except Exception as exc:  # cleanup must still release the USB interface
-            lock_error = exc
-        try:
-            usb_util = getattr(self, "_usb_util", None)
-            if usb_util is not None:
-                usb_util.release_interface(self.device, USB_INTERFACE)
+            if self.usb_util is not None:
+                self.usb_util.release_interface(self.device, USB_INTERFACE)
         finally:
             if self.detached_kernel_driver:
                 try:
@@ -280,11 +264,8 @@ class DualSenseCalibration:
                 except Exception:
                     pass
             self.closed = True
-        if lock_error is not None:
-            raise CalibrationError(f"Could not confirm NVS re-lock: {lock_error}") from lock_error
 
     def __enter__(self):
-        self._ensure_open()
         return self
 
     def __exit__(self, exc_type, exc, tb):
