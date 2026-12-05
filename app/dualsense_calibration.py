@@ -14,6 +14,9 @@ SONY_VID = 0x054C
 DUALSENSE_PID = 0x0CE6
 USB_INTERFACE = 0
 INPUT_ENDPOINT = 0x84
+# Feature-report payload sizes from the DualSense HID report descriptor.
+# The report ID is supplied separately by the USB control-transfer header.
+FEATURE_REPORT_LENGTHS = {0x80: 63, 0x81: 63, 0x82: 9, 0x83: 63}
 GET_REPORT = 0x01
 SET_REPORT = 0x09
 CLASS_INTERFACE_IN = 0xA1
@@ -140,7 +143,17 @@ class DualSenseCalibration:
 
     def _set(self, report_id: int, payload: bytes) -> None:
         self._ensure_ready()
-        packet = bytes((report_id,)) + bytes(payload)
+        report_length = FEATURE_REPORT_LENGTHS.get(report_id)
+        if report_length is None:
+            raise CalibrationError(f"Unknown DualSense feature report 0x{report_id:02x}.")
+        if len(payload) > report_length:
+            raise CalibrationError(
+                f"Feature report 0x{report_id:02x} payload is too long "
+                f"({len(payload)} > {report_length})."
+            )
+        # DualSense firmware silently discards short SET_REPORT payloads.
+        # Pad to the report descriptor's declared REPORT_COUNT before sending.
+        packet = bytes((report_id,)) + bytes(payload).ljust(report_length, b"\x00")
         try:
             written = self.device.ctrl_transfer(
                 CLASS_INTERFACE_OUT, SET_REPORT, (3 << 8) | report_id,
