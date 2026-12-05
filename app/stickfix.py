@@ -156,6 +156,16 @@ class InputDevice:
         try:
             raw = ioctl_read(self.fd, ioc_read(0x06, 256), 256)
             self.name = raw.split(b"\0", 1)[0].decode("utf-8", "replace") or "Unknown controller"
+            self.input_id = struct.unpack("=HHHH", ioctl_read(self.fd, ioc_read(0x02, 8), 8))
+            evbits = ioctl_read(self.fd, ioc_read(0x20, 4), 4)
+            self.capabilities = {}
+            for event_type in range(1, 0x20):
+                if bit_set(evbits, event_type):
+                    size = 96 if event_type in (1, 3) else 32
+                    bits_for_type = ioctl_read(self.fd, ioc_read(0x20 + event_type, size), size)
+                    limit = self._max_code(event_type)
+                    if limit >= 0:
+                        self.capabilities[event_type] = [c for c in range(limit + 1) if bit_set(bits_for_type, c)]
             keybits = ioctl_read(self.fd, ioc_read(0x20 + 1, 96), 96)
             lower_name = self.name.lower()
             self.is_gamepad = bit_set(keybits, 0x120) or bit_set(keybits, 0x130) or any(word in lower_name for word in ("controller", "gamepad", "joystick", "dualsense", "playstation", "xbox"))
