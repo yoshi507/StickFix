@@ -2,7 +2,7 @@ import unittest
 
 from app.dualsense_calibration import (
     CalibrationError, DualSenseCalibration, ProtocolMismatch,
-    UnsafeState, UnsupportedController,
+    UnsafeState, UnsupportedController, NVS_LOCKED, NVS_UNLOCKED,
 )
 
 
@@ -12,26 +12,29 @@ class FakeUsb:
 
     def __init__(self):
         self.calls = []
-        self.response = bytes((0x83, 1, 1, 1, 0xFF))
-        self.nvs_status = 0x03030201
+        self.nvs = NVS_LOCKED
+        self.calibration_reply = bytes((0x83, 1, 1, 0xFF))
 
     def ctrl_transfer(self, request_type, request, value, index, data, timeout=None):
         self.calls.append((request_type, request, value, index, data))
         if request == 0x01:
             report_id = value & 0xFF
             if report_id == 0x81:
-                return bytes((0x81,)) + self.nvs_status.to_bytes(4, "big") + bytes(60)
-            return self.response
-        if isinstance(data, bytes) and data[:3] == bytes((0x80, 3, 2)):
-            self.nvs_status = 0x03030200
-        elif isinstance(data, bytes) and data[:3] == bytes((0x80, 3, 1)):
-            self.nvs_status = 0x03030201
-        elif isinstance(data, bytes) and data[:3] == bytes((0x82, 2, 1)):
-            self.response = bytes((0x83, 1, data[3], 1, 2))
+                return bytes((0x81,)) + self.nvs.to_bytes(4, "big") + bytes(60)
+            return self.calibration_reply
+        if isinstance(data, bytes):
+            if data[:3] == bytes((0x80, 3, 2)):
+                self.nvs = NVS_UNLOCKED
+            elif data[:3] == bytes((0x80, 3, 1)):
+                self.nvs = NVS_LOCKED
+            elif data[:3] == bytes((0x82, 2, 1)):
+                self.calibration_reply = bytes((0x83, 1, data[3], 1, 2))
+            elif data[:3] == bytes((0x82, 2, 2)):
+                self.calibration_reply = bytes((0x83, 1, data[3], 1, 2))
         return len(data) if isinstance(data, bytes) else 0
 
 
-class CalibrationProtocolTests(unittest.TestCase):
+class ProtocolTests(unittest.TestCase):
     def setUp(self):
         self.usb = FakeUsb()
         self.session = DualSenseCalibration(self.usb)
@@ -42,63 +45,92 @@ class CalibrationProtocolTests(unittest.TestCase):
         with self.assertRaises(UnsupportedController):
             DualSenseCalibration(edge)
 
-    def test_persistent_unlock_requires_confirmation(self):
-        with self.assertRaises(UnsafeState):
-            self.session.unlock_persistent()
-        self.assertEqual(self.usb.calls, [])
+    def test_status_query_is_read_only(self):
+        self.assertEqual(self.session.query_nvs_status().state, "locked")
+        writes = [c for c in self.usb.calls if c[1] == 0x09]
+        self.assertEqual(len(writes), 1)
+        self.assertEqual(writes[0][4], bytes((0x80, 3, 3)))
 
-    def test_begin_centre_checks_controller_echo(self):
-        result = self.session.start("centre")
-        self.assertEqual(result.target, "centre")
-        self.assertTrue(result.ready)
-        self.assertEqual(self.usb.calls[0][2], 0x382)
-        self.assertEqual(self.usb.calls[0][4], bytes((0x82, 1, 1, 1)))
+    def test_begin_centre_checks_exact_response(self):
+        self.session.begin_center()
+        self.assertEqual(self.session.active_target, 1)
+        self.assertEqual(self.usb.calls[-2][4], bytes((0x82, 1, 1, 1)))
 
-    def test_wrong_echo_aborts(self):
-        self.usb.response = bytes((0x83, 1, 2, 1, 0xFF))
+    def test_wrong_centre_response_aborts_and_poisons(self):
+        self.usb.calibration_reply = bytes((0x83, 1, 1, 0, 0))
         with self.assertRaises(ProtocolMismatch):
-            self.session.start("centre")
-
-    def test_sample_requires_active_centre_calibration(self):
+            self.session.begin_center()
         with self.assertRaises(UnsafeState):
-            self.session.sample()
+            self.session.begin_center()
 
-    def test_finish_requires_active_calibration(self):
+    def test_center_sequence(self):
+        self.session.begin_center()
+        self.session.sample_center()
+        self.session.sample_center()
+        self.session.sample_center()
+        self.session.finish_center()
+        self.assertIsNone(self.session.active_target)
+        writes = [c[4] for c in self.usb.calls if c[1] == 0x09 and c[4][0] == 0x82]
+        self.assertEqual(writes, [
+            bytes((0x82, 1, 1, 1)),
+            bytes((0x82, 3, 1, 1)),
+            bytes((0x82, 3, 1, 1)),
+            bytes((0x82, 3, 1, 1)),
+            bytes((0x82, 2, 1, 1)),
+        ])
+
+    def test_range_sequence(self):
+        self.session.begin_range()
+        self.session.finish_range()
+        writes = [c[4] for c in self.usb.calls if c[1] == 0x09 and c[4][0] == 0x82]
+        self.assertEqual(writes, [
+            bytes((0x82, 1, 1, 2)),
+            bytes((0x82, 2, 1, 2)),
+        ])
+
+    def test_no_nested_calibration(self):
+        self.session.begin_center()
         with self.assertRaises(UnsafeState):
-            self.session.finish()
+            self.session.begin_range()
 
-    def test_sample_and_finish_sequence(self):
-        self.session.start("centre")
-        self.session.sample()
-        self.session.finish()
-        calibration_writes = [
-            call[4] for call in self.usb.calls
-            if call[1] == 0x09 and isinstance(call[4], bytes) and call[4][0] == 0x82
-        ]
-        self.assertEqual(calibration_writes[1], bytes((0x82, 3, 1, 1)))
-        self.assertEqual(calibration_writes[2], bytes((0x82, 2, 1, 1)))
+    def test_save_requires_locked_start_state(self):
+        self.usb.nvs = NVS_UNLOCKED
+        with self.assertRaises(UnsafeState):
+            self.session.save_to_memory()
+        self.assertFalse(any(c[1] == 0x09 and c[4] == bytes((0x80, 3, 2, 101, 50, 64, 12)) for c in self.usb.calls))
 
-    def test_unlock_and_relock_are_explicit(self):
-        self.session.unlock_persistent(confirmed=True)
-        self.assertTrue(self.session.unlocked)
-        self.session.lock_persistent()
-        self.assertFalse(self.session.unlocked)
-        writes = [call[4] for call in self.usb.calls if call[1] == 0x09]
-        self.assertEqual(writes[0], bytes((0x80, 3, 2, 101, 50, 64, 12)))
+    def test_save_unlocks_locks_and_verifies_locked_status(self):
+        result = self.session.save_to_memory()
+        self.assertEqual(result.state, "locked")
+        writes = [c[4] for c in self.usb.calls if c[1] == 0x09]
+        self.assertIn(bytes((0x80, 3, 2, 101, 50, 64, 12)), writes)
         self.assertIn(bytes((0x80, 3, 1)), writes)
-        self.assertEqual(self.session.read_nvs_status(), "locked(temporary)")
+        self.assertEqual(self.usb.nvs, NVS_LOCKED)
 
-    def test_context_close_relocks_unlocked_nvs(self):
-        self.session.unlock_persistent(confirmed=True)
-        self.session.close()
-        self.assertFalse(self.session.unlocked)
-        writes = [call[4] for call in self.usb.calls if call[1] == 0x09]
-        self.assertEqual(writes[-2], bytes((0x80, 3, 1)))
-
-    def test_closed_session_rejects_operations(self):
-        self.session.close()
+    def test_save_does_not_retry_unlock(self):
+        self.usb.nvs = 0xDEADBEEF
         with self.assertRaises(UnsafeState):
-            self.session.start("centre")
+            self.session.save_to_memory()
+        self.assertFalse(any(c[4] == bytes((0x80, 3, 2, 101, 50, 64, 12)) for c in self.usb.calls))
+
+    def test_save_requires_no_active_calibration(self):
+        self.session.begin_center()
+        with self.assertRaises(UnsafeState):
+            self.session.save_to_memory()
+
+    def test_close_releases_interface_and_restores_kernel_driver(self):
+        class Util:
+            def __init__(self): self.released = []
+            def release_interface(self, device, interface): self.released.append(interface)
+        util = Util()
+        session = DualSenseCalibration(self.usb, util)
+        session.detached_kernel_driver = True
+        attached = []
+        self.usb.attach_kernel_driver = lambda interface: attached.append(interface)
+        session.close()
+        self.assertEqual(util.released, [0])
+        self.assertEqual(attached, [0])
+        self.assertTrue(session.closed)
 
 
 if __name__ == "__main__":
