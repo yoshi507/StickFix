@@ -54,7 +54,7 @@ Then **log out and back in** (or reboot). Flatpak additionally needs host device
 
 ## Persistent DualSense hardware calibration
 
-StickFix 0.3.7 uses Linux hidraw feature-report ioctls for hardware calibration. It leaves the kernel PlayStation HID driver attached and reads full descriptor-sized feature reports. The guided hardware-calibration wizard supports the **standard wired DualSense** (USB `054c:0ce6`). DualSense Edge, DualShock 4, Bluetooth and third-party controllers are not supported.
+StickFix 0.3.8 uses Linux hidraw feature-report ioctls for hardware calibration. It leaves the kernel PlayStation HID driver attached and reads full descriptor-sized feature reports. The guided hardware-calibration wizard supports the **standard wired DualSense** (USB `054c:0ce6`). DualSense Edge, DualShock 4, Bluetooth and third-party controllers are not supported.
 
 1. Run the ordinary drift test first.
 2. Select **Recalibrate controller hardware (PS5)**.
@@ -72,7 +72,7 @@ The protocol research and reference implementations are credited in [THIRD_PARTY
 
 ## Debian / Ubuntu / Linux Mint
 
-Download the `.deb` from [GitHub Releases](https://github.com/yoshi507/StickFix/releases), then run `sudo apt install ./stickfix_0.3.7_all.deb`.
+Download the `.deb` from [GitHub Releases](https://github.com/yoshi507/StickFix/releases), then run `sudo apt install ./stickfix_0.3.8_all.deb`.
 
 ## Flatpak
 
