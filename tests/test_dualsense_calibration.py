@@ -13,7 +13,7 @@ class FakeUsb:
     def __init__(self):
         self.calls = []
         self.nvs = NVS_LOCKED
-        self.calibration_reply = bytes((0x83, 1, 1, 0xFF))
+        self.calibration_reply = bytes((0x83, 1, 1, 1, 0xFF))
 
     def ctrl_transfer(self, request_type, request, value, index, data, timeout=None):
         self.calls.append((request_type, request, value, index, data))
