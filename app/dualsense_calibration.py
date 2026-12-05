@@ -88,8 +88,15 @@ class DualSenseCalibration:
             raise CalibrationError("No standard DualSense found over USB. Bluetooth is not supported.")
         session = None
         try:
-            device.set_configuration()
-            config = device.get_active_configuration()
+            # The DualSense is normally already configured by the kernel.
+            # Calling set_configuration() again can return EBUSY while the
+            # PlayStation HID driver owns its interface. Reuse the active
+            # configuration; only configure the device when it has none.
+            try:
+                config = device.get_active_configuration()
+            except usb_core.USBError:
+                device.set_configuration()
+                config = device.get_active_configuration()
             hid_interface = None
             for interface in config:
                 if any(endpoint.bEndpointAddress == INPUT_ENDPOINT for endpoint in interface):
