@@ -227,18 +227,11 @@ class DualSenseCalibration:
         try:
             self._nvs_command(1)
             self.unlocked = False
-        except Exception as first_error:
-            # Only retry the lock, never the unlock. A second failure means the
-            # controller's memory state cannot be established safely.
-            try:
-                self._nvs_command(1)
-                self.unlocked = False
-            except Exception as second_error:
-                self.nvs_unknown = True
-                raise CalibrationError(
-                    "NVS may still be unlocked. Keep the controller connected and power it off only "
-                    "using the recovery guidance; do not start another calibration."
-                ) from second_error
+        except Exception as lock_error:
+            self.nvs_unknown = True
+            raise CalibrationError(
+                "NVS lock could not be confirmed. Stop; do not retry or start another calibration."
+            ) from lock_error
 
         status = self.query_nvs_status()
         if status.state != "locked":
