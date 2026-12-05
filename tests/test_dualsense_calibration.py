@@ -112,7 +112,7 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(gets[0][2], 0x81, "GET_REPORT wValue must contain the report ID")
         writes = [c for c in self.usb.calls if c[1] == 0x09]
         self.assertEqual(len(writes), 1)
-        self.assertEqual(writes[0][4], bytes((0x80, 3, 3)))
+        self.assertEqual(writes[0][4], bytes((0x80, 3, 3)) + bytes(61))
 
     def test_begin_centre_checks_exact_response(self):
         self.session.begin_center()
@@ -160,7 +160,7 @@ class ProtocolTests(unittest.TestCase):
         self.usb.nvs = NVS_UNLOCKED
         with self.assertRaises(UnsafeState):
             self.session.save_to_memory()
-        self.assertFalse(any(c[1] == 0x09 and c[4].startsWith(bytes((0x80, 3, 2, 101, 50, 64, 12))) for c in self.usb.calls))
+        self.assertFalse(any(c[1] == 0x09 and c[4].startswith(bytes((0x80, 3, 2, 101, 50, 64, 12))) for c in self.usb.calls))
 
     def test_save_unlocks_locks_and_verifies_locked_status(self):
         result = self.session.save_to_memory()
@@ -174,7 +174,7 @@ class ProtocolTests(unittest.TestCase):
         self.usb.nvs = 0xDEADBEEF
         with self.assertRaises(UnsafeState):
             self.session.save_to_memory()
-        self.assertFalse(any(c[4].startsWith(bytes((0x80, 3, 2, 101, 50, 64, 12))) for c in self.usb.calls))
+        self.assertFalse(any(c[4].startswith(bytes((0x80, 3, 2, 101, 50, 64, 12))) for c in self.usb.calls))
 
     def test_save_requires_no_active_calibration(self):
         self.session.begin_center()
