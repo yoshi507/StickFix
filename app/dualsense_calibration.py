@@ -7,11 +7,13 @@ restricted to USB 054c:0ce6; it does not support Bluetooth or DualSense Edge.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import time
 from typing import Protocol
 
 SONY_VID = 0x054C
 DUALSENSE_PID = 0x0CE6
 USB_INTERFACE = 0
+INPUT_ENDPOINT = 0x84
 GET_REPORT = 0x01
 SET_REPORT = 0x09
 CLASS_INTERFACE_IN = 0xA1
@@ -141,6 +143,42 @@ class DualSenseCalibration:
         except Exception:
             self.poisoned = True
             raise
+
+    def read_sticks(self, timeout: int = 20):
+        """Read one standard 64-byte USB input report (0x01) from interrupt IN."""
+        self._ensure_ready()
+        try:
+            raw = bytes(self.device.read(INPUT_ENDPOINT, 64, timeout=timeout))
+        except Exception as exc:
+            message = str(exc).lower()
+            if "timed out" in message or "timeout" in message:
+                return None
+            raise CalibrationError(f"Could not read DualSense stick input: {exc}") from exc
+        if len(raw) != 64 or raw[0] != 0x01:
+            raise ProtocolMismatch("Unexpected DualSense USB input report; expected 64-byte report 0x01.")
+        # USB report 0x01: bytes 1..4 are LX, LY, RX, RY (0..255).
+        return tuple(raw[1:5])
+
+    def check_center_stable(self, duration: float = 2.0, max_span: int = 12, min_samples: int = 20) -> int:
+        """Require a stationary resting position before issuing centre-calibration writes."""
+        deadline = time.monotonic() + duration
+        captured = []
+        while time.monotonic() < deadline:
+            sample = self.read_sticks(timeout=20)
+            if sample is not None:
+                captured.append(sample)
+            time.sleep(0.005)
+        if len(captured) < min_samples:
+            raise UnsafeState(
+                f"Only {len(captured)} controller input samples arrived; cannot verify a stable centre."
+            )
+        for axis in range(4):
+            values = [sample[axis] for sample in captured]
+            if max(values) - min(values) > max_span:
+                raise UnsafeState(
+                    "Stick input was moving during centre preflight. Leave both sticks untouched and retry."
+                )
+        return len(captured)
 
     def query_nvs_status(self) -> NvsStatus:
         """Read NVS state; this sends only the documented status-query command."""
