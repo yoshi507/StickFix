@@ -156,13 +156,15 @@ class DualSenseCalibration:
         }
         return NvsStatus(states.get(value, "unknown"), value)
 
-    def _calibration_command(self, operation: int, target: int, expected_status: int) -> bytes:
+    def _calibration_command(self, operation: int, target: int, expected_status) -> bytes:
         raw = self._request(0x82, bytes((operation, 1, target)), 0x83, 4)
-        expected = bytes((1, target, 1, expected_status))
-        if raw != expected:
+        statuses = expected_status if isinstance(expected_status, tuple) else (expected_status,)
+        if raw[:3] != bytes((1, target, 1)) or raw[3] not in statuses:
+            expected = ','.join(hex(x) for x in statuses)
+            self.poisoned = True
             raise ProtocolMismatch(
-                f"Calibration response mismatch (expected {expected.hex()}, got {raw.hex()}). "
-                "No further calibration commands will be sent."
+                'Calibration response mismatch (expected status ' + expected + ', got ' + raw.hex() + '). '
+                'The controller may have accepted the command; reconnect before retrying.'
             )
         return raw
 
@@ -190,7 +192,7 @@ class DualSenseCalibration:
         self._ensure_ready()
         if self.active_target is not None:
             raise UnsafeState("A calibration phase is already active.")
-        self._calibration_command(1, 2, 0x01)
+        self._calibration_command(1, 2, (0x01, 0xFF))
         self.active_target = 2
 
     def finish_range(self) -> None:
