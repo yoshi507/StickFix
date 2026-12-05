@@ -41,6 +41,9 @@ class InputDevice:
         try:
             raw = ioctl_read(self.fd, ioc_read(0x06, 256), 256)
             self.name = raw.split(b"\0", 1)[0].decode("utf-8", "replace") or "Unknown controller"
+            keybits = ioctl_read(self.fd, ioc_read(0x20 + 1, 96), 96)
+            lower_name = self.name.lower()
+            self.is_gamepad = bit_set(keybits, 0x120) or bit_set(keybits, 0x130) or any(word in lower_name for word in ("controller", "gamepad", "joystick", "dualsense", "playstation", "xbox"))
             bits = ioctl_read(self.fd, ioc_read(0x20 + EV_ABS, 64), 64)
             self.axes = {}
             for code in AXES:
