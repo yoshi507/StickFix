@@ -54,7 +54,7 @@ Then **log out and back in** (or reboot). Flatpak additionally needs host device
 
 ## Persistent DualSense hardware calibration
 
-StickFix 0.3.4 fixes the USB HID feature-report request used by hardware calibration. StickFix 0.3.3 installs the uinput permissions needed for live correction, and 0.3.2 fixes USB interface setup by reusing the controller's active configuration. The guided hardware-calibration wizard for the **standard wired DualSense** (USB `054c:0ce6`). DualSense Edge, DualShock 4, Bluetooth and third-party controllers are not supported.
+StickFix 0.3.5 corrects the GET_REPORT request encoding used by hardware calibration. StickFix 0.3.3 installs the uinput permissions needed for live correction, and 0.3.2 fixes USB interface setup by reusing the controller's active configuration. The guided hardware-calibration wizard for the **standard wired DualSense** (USB `054c:0ce6`). DualSense Edge, DualShock 4, Bluetooth and third-party controllers are not supported.
 
 1. Run the ordinary drift test first.
 2. Select **Recalibrate controller hardware (PS5)**.
@@ -72,7 +72,7 @@ The protocol research and PyUSB dependency are credited in [THIRD_PARTY_NOTICES.
 
 ## Debian / Ubuntu / Linux Mint
 
-Download the `.deb` from [GitHub Releases](https://github.com/yoshi507/StickFix/releases), then run `sudo apt install ./stickfix_0.3.4_all.deb`.
+Download the `.deb` from [GitHub Releases](https://github.com/yoshi507/StickFix/releases), then run `sudo apt install ./stickfix_0.3.5_all.deb`.
 
 ## Flatpak
 
