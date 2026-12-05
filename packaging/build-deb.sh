@@ -10,7 +10,7 @@ Package: stickfix
 Version: $VERSION
 Architecture: all
 Maintainer: StickFix contributors <noreply@github.com>
-Depends: python3, python3-gi, gir1.2-gtk-3.0, python3-usb
+Depends: python3, python3-gi, gir1.2-gtk-3.0
 Section: utils
 Priority: optional
 Description: Linux game-controller drift diagnostics
@@ -28,7 +28,6 @@ set -e
 if command -v udevadm >/dev/null 2>&1; then
     udevadm control --reload-rules || true
 fi
-# Load uinput now; the modules-load.d file keeps it available after reboot.
 if command -v modprobe >/dev/null 2>&1; then
     modprobe uinput || true
 fi
