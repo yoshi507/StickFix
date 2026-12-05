@@ -5,6 +5,8 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+  release:
+    types: [published]
 permissions:
   contents: write
 jobs:
