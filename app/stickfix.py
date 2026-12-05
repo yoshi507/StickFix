@@ -91,7 +91,7 @@ def discover():
             d = InputDevice(path)
             name, valid = d.name, ABS_X in d.axes and ABS_Y in d.axes
             d.close()
-            if valid: found.append((path, name))
+            if valid and d.is_gamepad: found.append((path, name))
         except (OSError, ValueError): pass
     return found
 
