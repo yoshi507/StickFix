@@ -130,7 +130,7 @@ class DualSenseCalibration:
     def _get(self, report_id: int, payload_size: int) -> bytes:
         self._ensure_ready()
         raw = bytes(self.device.ctrl_transfer(
-            CLASS_INTERFACE_IN, GET_REPORT, report_id, self.interface_number,
+            CLASS_INTERFACE_IN, GET_REPORT, (3 << 8) | report_id, self.interface_number,
             payload_size + 1, timeout=1500
         ))
         if len(raw) != payload_size + 1 or raw[0] != report_id:
