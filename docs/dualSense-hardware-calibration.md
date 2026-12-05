@@ -1,46 +1,40 @@
-# DualSense hardware calibration — engineering status
+# DualSense hardware calibration
 
-## Scope
+## Supported device
 
-The first hardware target is the **standard Sony DualSense USB controller**:
-- Vendor ID: `054c`
-- Product ID: `0ce6`
+- Standard Sony DualSense over wired USB only.
+- USB vendor/product ID: `054c:0ce6`.
+- DualSense Edge, DualShock 4, Bluetooth and third-party controllers are rejected.
 
-DualSense Edge (`0df2`), DualShock 4, Bluetooth connections and third-party controllers are explicitly rejected.
+## Workflow
 
-## Protocol source and limits
+1. Connect the controller over a USB data cable and charge it to at least 50%.
+2. The app reads NVS status and refuses to begin unless it reports locked.
+3. Centre calibration begins, captures the neutral centre three times, and validates the controller response for each operation.
+4. Range calibration begins; the user rotates both sticks around the full outer travel for at least 15 seconds.
+5. The app asks separately before saving.
+6. Saving sends the NVS unlock command once, then the lock command. A lock failure can trigger one lock-only retry; unlock is never retried.
+7. The app queries NVS again and reports completion only if it reports locked.
 
-The command sequence is based on the public reverse-engineering work by Paolo "the_al" in [dualshock-tools/ds4-tools](https://github.com/dualshock-tools/ds4-tools), specifically its experimental `ds5-calibration-tool.py`, and the published NVS status procedure in [DualSense Doctor](https://github.com/Sufxx/dualsense-doctor).
+The GTK wizard closes the evdev handle before claiming the USB interface, then reopens the input device when the wizard exits.
 
-The original DualSense script explicitly says it was tested on one controller with old firmware and may brick a controller. Therefore:
+## Protocol references
 
-- This commit adds a protocol module and mocked tests only.
-- It is **not connected to the StickFix GTK interface** yet.
-- It has **not been tested against a physical controller**.
-- Do not use the module to write to a controller or treat it as production-ready.
-- A successful USB transfer is not proof that calibration was saved correctly.
-- The UI must add a clear, separate confirmation for persistent NVS writes, stable-stick checks, battery/USB checks, abort handling, post-write verification and recovery guidance before exposing this feature.
+The feature-report sequence is based on:
+- [dualshock-tools/ds4-tools — ds5-calibration-tool.py](https://github.com/dualshock-tools/ds4-tools/blob/master/ds5-calibration-tool.py)
+- [Sense Calibrator — js/ds5.js](https://github.com/martino-vigiani/sense-calibrator/blob/main/js/ds5.js)
 
-## Protocol steps represented in code
+These projects reverse-engineer undocumented Sony controller commands. The original dualshock-tools author explicitly warns that DualSense support was tested on a single older firmware and may brick a controller. Sense Calibrator also documents unresolved hardware checks around interrupted calibration and power-cycle behavior.
 
-- Claim the USB HID interface for a standard DualSense.
-- Send feature reports using the controller's HID class interface.
-- Start centre or range calibration and validate the controller's ready-state echo.
-- Sample the centre, finish a calibration phase, and track operation state.
-- Require explicit caller confirmation before the NVS unlock request.
-- Query the NVS mirror status and require the expected unlocked/locked status.
-- Attempt to re-lock NVS and release/re-attach the kernel driver during cleanup.
+## Safety limits
+
+- The old calibration is not backed up or restorable by StickFix.
+- StickFix does not read back calibration bytes after saving. A final NVS-locked status verifies the memory lock state, not the contents of the saved calibration.
+- If a calibration phase is interrupted, the controller may retain an open session. The UI tells the user to power it off (hold PS for 10 seconds) before trying again.
+- If the NVS state becomes unknown, do not retry unlock or begin another calibration.
+- Calibration cannot repair worn potentiometers, damaged springs, contamination or other mechanical faults. Recalibrating worn hardware may make drift worse.
+- Physical validation across firmware revisions is still required before calling this feature universally reliable.
 
 ## Tests
 
-Run the mocked protocol tests from the repository root:
-
-```bash
-python3 -m unittest discover -s tests -v
-```
-
-These tests validate packet construction and safety gates only. They do not establish compatibility with any real controller or firmware revision.
-
-## Physical limitation
-
-Calibration can compensate for an electrical centre/range offset. It cannot repair a worn potentiometer, damaged spring or other mechanical fault. Recalibrating worn hardware can make the result worse.
+The mocked protocol tests verify packet construction, response matching, supported-device rejection, centre/range state transitions, NVS status gating, single unlock, lock sequence and USB cleanup. They do not prove behavior on a physical controller.
