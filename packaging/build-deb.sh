@@ -4,7 +4,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="$(sed -n 's/^VERSION = "\([^"]*\)"/\1/p' "$ROOT/app/stickfix.py")"
 STAGE="$ROOT/dist/stickfix_"${VERSION}"_all"
 rm -rf "$STAGE"
-mkdir -p "$STAGE/DEBIAN" "$STAGE/usr/lib/udev/rules.d" "$STAGE/usr/lib/stickfix" "$STAGE/usr/bin" "$STAGE/usr/share/applications" "$STAGE/usr/share/icons/hicolor/scalable/apps" "$STAGE/usr/share/doc/stickfix"
+mkdir -p "$STAGE/DEBIAN" "$STAGE/usr/lib/udev/rules.d" "$STAGE/usr/lib/modules-load.d" "$STAGE/usr/lib/stickfix" "$STAGE/usr/bin" "$STAGE/usr/share/applications" "$STAGE/usr/share/icons/hicolor/scalable/apps" "$STAGE/usr/share/doc/stickfix"
 cat > "$STAGE/DEBIAN/control" <<EOF
 Package: stickfix
 Version: $VERSION
@@ -20,11 +20,20 @@ install -m 0644 "$ROOT/app/stickfix.py" "$STAGE/usr/lib/stickfix/stickfix.py"
 install -m 0644 "$ROOT/app/dualsense_calibration.py" "$STAGE/usr/lib/stickfix/dualsense_calibration.py"
 install -m 0644 "$ROOT/app/hardware_wizard.py" "$STAGE/usr/lib/stickfix/hardware_wizard.py"
 install -m 0644 "$ROOT/packaging/70-stickfix-dualsense.rules" "$STAGE/usr/lib/udev/rules.d/70-stickfix-dualsense.rules"
+install -m 0644 "$ROOT/packaging/71-stickfix-uinput.rules" "$STAGE/usr/lib/udev/rules.d/71-stickfix-uinput.rules"
+install -m 0644 "$ROOT/packaging/stickfix-uinput.conf" "$STAGE/usr/lib/modules-load.d/stickfix-uinput.conf"
 cat > "$STAGE/DEBIAN/postinst" <<'POSTINST'
 #!/bin/sh
 set -e
 if command -v udevadm >/dev/null 2>&1; then
     udevadm control --reload-rules || true
+fi
+# Load uinput now; the modules-load.d file keeps it available after reboot.
+if command -v modprobe >/dev/null 2>&1; then
+    modprobe uinput || true
+fi
+if command -v udevadm >/dev/null 2>&1; then
+    udevadm trigger --action=add --subsystem-match=misc --sysname-match=uinput || true
 fi
 exit 0
 POSTINST
