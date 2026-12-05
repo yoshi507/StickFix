@@ -27,7 +27,7 @@ modules:
   - name: pyusb
     buildsystem: simple
     build-commands:
-      - DEST="$(python3 -c "import sysconfig; print(sysconfig.get_path('purelib', vars={'base':'/app','platbase':'/app'}))")"; mkdir -p "$DEST"; cp -a usb "$DEST/usb"
+      - DEST="$(python3 -c "import sysconfig; print(sysconfig.get_path('purelib', vars={'base':'/app','platbase':'/app'}))")"; mkdir -p "$DEST"; cp -a usb "$DEST/usb"; install -Dm644 LICENSE /app/share/licenses/io.github.yoshi507.StickFix/PyUSB-LICENSE
     sources:
       - type: archive
         url: https://files.pythonhosted.org/packages/source/p/pyusb/pyusb-1.3.1.tar.gz
