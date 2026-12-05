@@ -267,7 +267,8 @@ class DualSenseCalibration:
         # The reply prefix echoes device, target and operation. Finish (opcode 2)
         # is specified as the three-byte response 01 <target> 02; hidraw may
         # expose a fourth trailing byte, which is not part of that reply.
-        expected_prefix = bytes((1, target, operation))
+        response_operation = 1 if operation == 3 else operation
+        expected_prefix = bytes((1, target, response_operation))
         statuses = expected_status if isinstance(expected_status, tuple) else (
             (expected_status,) if expected_status is not None else ()
         )
