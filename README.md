@@ -8,7 +8,7 @@ Native Linux controller diagnostics and live stick-drift correction.
 - **Live correction mode:** calibrates the resting stick centre, creates a virtual controller through Linux uinput, and applies a configurable radial deadzone to the left and right sticks.
 - Forwards buttons, triggers, hats, and supported controller input events to the virtual controller.
 - Exports JSON diagnostic reports and software deadzone profiles.
-- No telemetry, accounts, background services, or network access.
+- No telemetry, accounts, background services, or network access.\n- Experimental guided persistent hardware calibration for standard DualSense over USB.
 
 ## Live correction
 
@@ -54,7 +54,7 @@ The protocol research is credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICE
 
 ## Debian / Ubuntu / Linux Mint
 
-Download the `.deb` from [GitHub Releases](https://github.com/yoshi507/StickFix/releases), then run `sudo apt install ./stickfix_0.2.0_all.deb`.
+Download the `.deb` from [GitHub Releases](https://github.com/yoshi507/StickFix/releases), then run `sudo apt install ./stickfix_0.3.0_all.deb`.
 
 ## Flatpak
 
