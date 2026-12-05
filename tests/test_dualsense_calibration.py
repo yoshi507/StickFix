@@ -14,6 +14,13 @@ class FakeUsb:
         self.calls = []
         self.nvs = NVS_LOCKED
         self.calibration_reply = bytes((0x83, 1, 1, 1, 0xFF))
+        self.read_values = [(128, 128, 128, 128)]
+        self.read_index = 0
+
+    def read(self, endpoint, size, timeout=None):
+        values = self.read_values[self.read_index % len(self.read_values)]
+        self.read_index += 1
+        return bytes((0x01,)) + bytes(values) + bytes(59)
 
     def ctrl_transfer(self, request_type, request, value, index, data, timeout=None):
         self.calls.append((request_type, request, value, index, data))
@@ -46,6 +53,18 @@ class ProtocolTests(unittest.TestCase):
         edge.idProduct = 0x0DF2
         with self.assertRaises(UnsupportedController):
             DualSenseCalibration(edge)
+
+    def test_reads_usb_stick_input_report(self):
+        self.assertEqual(self.session.read_sticks(), (128, 128, 128, 128))
+
+    def test_center_stability_preflight_accepts_stationary_sticks(self):
+        count = self.session.check_center_stable(duration=0.05, min_samples=2)
+        self.assertGreaterEqual(count, 2)
+
+    def test_center_stability_preflight_rejects_moving_sticks(self):
+        self.usb.read_values = [(128, 128, 128, 128), (180, 128, 128, 128)]
+        with self.assertRaises(UnsafeState):
+            self.session.check_center_stable(duration=0.05, max_span=12, min_samples=2)
 
     def test_status_query_is_read_only(self):
         self.assertEqual(self.session.query_nvs_status().state, "locked")
