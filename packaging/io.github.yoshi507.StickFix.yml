@@ -12,7 +12,7 @@ modules:
   - name: stickfix
     buildsystem: simple
     build-commands:
-      - install -Dm755 app/stickfix.py /app/bin/stickfix.py
+      - install -Dm755 app/stickfix.py /app/bin/stickfix.py\n      - install -Dm644 app/dualsense_calibration.py /app/bin/dualsense_calibration.py\n      - install -Dm644 app/hardware_wizard.py /app/bin/hardware_wizard.py
       - install -Dm755 packaging/flatpak-launcher.sh /app/bin/stickfix
       - install -Dm644 packaging/io.github.yoshi507.StickFix.desktop /app/share/applications/io.github.yoshi507.StickFix.desktop
       - install -Dm644 packaging/io.github.yoshi507.StickFix.svg /app/share/icons/hicolor/scalable/apps/io.github.yoshi507.StickFix.svg
@@ -21,3 +21,12 @@ modules:
     sources:
       - type: dir
         path: ..
+
+  - name: pyusb
+    buildsystem: simple
+    build-commands:
+      - python3 setup.py install --prefix=/app
+    sources:
+      - type: archive
+        url: https://files.pythonhosted.org/packages/source/p/pyusb/pyusb-1.3.1.tar.gz
+        sha256: 3af070b607467c1c164f49d5b0caabe8ac78dbed9298d703a8dbf9df4052d17e
