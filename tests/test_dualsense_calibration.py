@@ -48,6 +48,39 @@ class ProtocolTests(unittest.TestCase):
         self.usb = FakeUsb()
         self.session = DualSenseCalibration(self.usb)
 
+    def test_connect_discovers_hid_interface_from_input_endpoint(self):
+        class Endpoint:
+            bEndpointAddress = 0x84
+        class Interface:
+            bInterfaceClass = 3
+            bInterfaceNumber = 3
+            def __iter__(self): return iter([Endpoint()])
+        class Config:
+            def __iter__(self): return iter([Interface()])
+        class Device(FakeUsb):
+            def set_configuration(self): pass
+            def get_active_configuration(self): return Config()
+            def is_kernel_driver_active(self, interface): return True
+            def detach_kernel_driver(self, interface): self.detached = interface
+            def attach_kernel_driver(self, interface): self.attached = interface
+        class Core:
+            def __init__(self, device): self.device = device
+            def find(self, **kwargs): return self.device
+        class Util:
+            def __init__(self): self.claimed = []; self.released = []
+            def claim_interface(self, device, interface): self.claimed.append(interface)
+            def release_interface(self, device, interface): self.released.append(interface)
+
+        device, util = Device(), Util()
+        module = type("UsbModule", (), {"core": Core(device), "util": util})()
+        session = DualSenseCalibration.connect(module)
+        self.assertEqual(session.interface_number, 3)
+        self.assertEqual(util.claimed, [3])
+        self.assertEqual(device.detached, 3)
+        session.close()
+        self.assertEqual(util.released, [3])
+        self.assertEqual(device.attached, 3)
+
     def test_rejects_edge(self):
         edge = FakeUsb()
         edge.idProduct = 0x0DF2
