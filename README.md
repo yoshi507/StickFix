@@ -24,18 +24,25 @@ StickFix grabs the physical evdev device while correction is active so games do 
 
 ### uinput permissions
 
-Live correction requires access to `/dev/uinput`. If the app reports permission denied, create a dedicated group and udev rule:
+Live correction creates a virtual controller through Linux `/dev/uinput`.
+
+- **Debian / Ubuntu / Mint (.deb):** StickFix installs a narrowly scoped udev `uaccess` rule and enables the `uinput` kernel module automatically. Log out and back in after installing, then reopen StickFix. It does not add you to the broad `input` group and does not require running the app as root.
+- **Flatpak or running from source:** install the host rule and load the module:
 
 ```bash
-sudo groupadd -f uinput
-echo 'KERNEL=="uinput", GROUP="uinput", MODE="0660", OPTIONS+="static_node=uinput"' | sudo tee /etc/udev/rules.d/70-stickfix-uinput.rules
+sudo install -Dm644 packaging/71-stickfix-uinput.rules /etc/udev/rules.d/71-stickfix-uinput.rules
 sudo modprobe uinput
-sudo usermod -aG uinput "$USER"
 sudo udevadm control --reload-rules
-sudo udevadm trigger --name-match=uinput
+sudo udevadm trigger --action=add --subsystem-match=misc --sysname-match=uinput
 ```
 
-Then **log out and back in** (or reboot), reconnect the controller, and retry. This grants access to the virtual-input device only; do not run StickFix as root.
+For persistence when running Flatpak/from source, also install the module-load configuration:
+
+```bash
+sudo install -Dm644 packaging/stickfix-uinput.conf /etc/modules-load.d/stickfix-uinput.conf
+```
+
+Then **log out and back in** (or reboot). Flatpak additionally needs host device access; the manifest requests `--device=all`. Do not run StickFix as root.
 
 ### Limitations
 
@@ -47,7 +54,7 @@ Then **log out and back in** (or reboot), reconnect the controller, and retry. T
 
 ## Persistent DualSense hardware calibration
 
-StickFix 0.3.2 fixes USB interface setup for hardware calibration: it reuses the controller's active USB configuration instead of resetting it while the Linux PlayStation HID driver is attached. The guided hardware-calibration wizard for the **standard wired DualSense** (USB `054c:0ce6`). DualSense Edge, DualShock 4, Bluetooth and third-party controllers are not supported.
+StickFix 0.3.3 fixes USB interface setup and installs live-correction permissions for hardware calibration: it reuses the controller's active USB configuration instead of resetting it while the Linux PlayStation HID driver is attached. The guided hardware-calibration wizard for the **standard wired DualSense** (USB `054c:0ce6`). DualSense Edge, DualShock 4, Bluetooth and third-party controllers are not supported.
 
 1. Run the ordinary drift test first.
 2. Select **Recalibrate controller hardware (PS5)**.
@@ -65,7 +72,7 @@ The protocol research and PyUSB dependency are credited in [THIRD_PARTY_NOTICES.
 
 ## Debian / Ubuntu / Linux Mint
 
-Download the `.deb` from [GitHub Releases](https://github.com/yoshi507/StickFix/releases), then run `sudo apt install ./stickfix_0.3.2_all.deb`.
+Download the `.deb` from [GitHub Releases](https://github.com/yoshi507/StickFix/releases), then run `sudo apt install ./stickfix_0.3.3_all.deb`.
 
 ## Flatpak
 
