@@ -6,9 +6,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GLib
 
-from dualsense_calibration import (
-    CalibrationError, DualSenseCalibration, UnsafeState,
-)
+from dualsense_calibration import CalibrationError, DualSenseCalibration, UnsafeState
 
 
 def _message(parent, title, body, buttons=Gtk.ButtonsType.OK, kind=Gtk.MessageType.INFO):
@@ -23,22 +21,16 @@ def _message(parent, title, body, buttons=Gtk.ButtonsType.OK, kind=Gtk.MessageTy
 
 
 def _range_dialog(parent):
-    dialog = Gtk.Dialog(
-        title="Calibrate stick range", transient_for=parent, modal=True
-    )
+    dialog = Gtk.Dialog(title="Calibrate stick range", transient_for=parent, modal=True)
     dialog.add_button("Finish range calibration", Gtk.ResponseType.OK)
     dialog.add_button("Stop", Gtk.ResponseType.CANCEL)
     finish = dialog.get_widget_for_response(Gtk.ResponseType.OK)
     finish.set_sensitive(False)
     content = dialog.get_content_area()
-    label = Gtk.Label(
-        label="Slowly rotate BOTH sticks around their full circular edge.
-"
-              "Do at least two complete rotations in each direction.
+    label = Gtk.Label(label="""Slowly rotate BOTH sticks around their full circular edge.
+Do at least two complete rotations in each direction.
 
-"
-              "Keep the controller connected. The finish button unlocks after 15 seconds."
-    )
+Keep the controller connected. The finish button unlocks after 15 seconds.""")
     label.set_margin_top(18)
     label.set_margin_bottom(18)
     label.set_margin_start(18)
@@ -68,6 +60,7 @@ def _range_dialog(parent):
             update_finish()
             return False
         return True
+
     GLib.timeout_add(100, tick)
     dialog.show_all()
     response = dialog.run()
@@ -79,28 +72,20 @@ def run_hardware_calibration(parent, on_status=None):
     """Run the complete centre → range → explicit persistent-save workflow."""
     session = None
     phase_incomplete = False
+
     if _message(
         parent,
         "Before you continue",
-        "This writes new calibration values to the controller itself, so they can "
-        "be used by your PS5.
+        """This writes new calibration values to the controller itself, so they can be used by your PS5.
 
-"
-        "• Use a standard DualSense connected by a USB data cable (not Bluetooth).
-"
-        "• Charge it to at least 50% and keep it plugged in throughout.
-"
-        "• Put it on a stable surface; do not touch the sticks during centre capture.
-"
-        "• Range calibration requires moving both sticks fully around their edges.
-"
-        "• This cannot repair worn or damaged stick hardware. Calibration can make "
-        "a worn stick behave worse.
-"
-        "• The previous calibration cannot currently be backed up or restored by StickFix.
+• Use a standard DualSense connected by a USB data cable (not Bluetooth).
+• Charge it to at least 50% and keep it plugged in throughout.
+• Put it on a stable surface; do not touch the sticks during centre capture.
+• Range calibration requires moving both sticks fully around their edges.
+• This cannot repair worn or damaged stick hardware. Calibration can make a worn stick behave worse.
+• The previous calibration cannot currently be backed up or restored by StickFix.
 
-"
-        "Continue only if you accept these risks.",
+Continue only if you accept these risks.""",
         Gtk.ButtonsType.CANCEL,
         Gtk.MessageType.WARNING,
     ) != Gtk.ResponseType.OK:
@@ -108,6 +93,7 @@ def run_hardware_calibration(parent, on_status=None):
 
     if on_status:
         on_status("Preparing USB calibration…")
+
     try:
         session = DualSenseCalibration.connect()
         nvs = session.query_nvs_status()
@@ -120,11 +106,9 @@ def run_hardware_calibration(parent, on_status=None):
         if _message(
             parent,
             "Centre calibration",
-            "Place the controller flat and leave BOTH sticks completely untouched.
+            """Place the controller flat and leave BOTH sticks completely untouched.
 
-"
-            "StickFix will start centre capture, sample the resting position three times, "
-            "and ask the controller to accept the centre values.",
+StickFix will start centre capture, sample the resting position three times, and ask the controller to accept the centre values.""",
             Gtk.ButtonsType.OK_CANCEL,
             Gtk.MessageType.INFO,
         ) != Gtk.ResponseType.OK:
@@ -143,18 +127,14 @@ def run_hardware_calibration(parent, on_status=None):
         if _message(
             parent,
             "Range calibration",
-            "Next, both sticks need to travel through their full range. "
-            "The sticks should be rotated slowly around the outer edge, not just pushed "
-            "to the four cardinal directions.
+            """Next, both sticks need to travel through their full range. Rotate them slowly around the outer edge, not just to the four cardinal directions.
 
-Start the 15-second range capture?",
+Start the 15-second range capture?""",
             Gtk.ButtonsType.OK_CANCEL,
             Gtk.MessageType.INFO,
         ) != Gtk.ResponseType.OK:
             raise CalibrationError(
-                "Calibration was stopped after centre capture. The controller has "
-                "temporary unsaved calibration; power it off (hold PS for 10 seconds) "
-                "before using it or starting again."
+                "Calibration was stopped after centre capture. The controller has temporary unsaved calibration; power it off (hold PS for 10 seconds) before using it or starting again."
             )
 
         if on_status:
@@ -163,9 +143,7 @@ Start the 15-second range capture?",
         session.begin_range()
         if not _range_dialog(parent):
             raise CalibrationError(
-                "Range capture was interrupted. The controller may have an open "
-                "calibration session. Power it off (hold PS for 10 seconds) before "
-                "reconnecting or trying again."
+                "Range capture was interrupted. The controller may have an open calibration session. Power it off (hold PS for 10 seconds) before reconnecting or trying again."
             )
         session.finish_range()
         phase_incomplete = False
@@ -173,23 +151,16 @@ Start the 15-second range capture?",
         if _message(
             parent,
             "Save calibration to controller memory?",
-            "The centre and range calibration is now active in controller memory. "
-            "It is not yet confirmed as saved permanently.
+            """The centre and range calibration is now active in controller memory. It is not yet confirmed as saved permanently.
 
-"
-            "Choose Save to run the controller's NVS unlock → lock sequence. "
-            "StickFix will check that NVS reports locked afterwards. This verifies "
-            "the memory protection state, not a byte-for-byte read-back of calibration data.
+Choose Save to run the controller's NVS unlock → lock sequence. StickFix will check that NVS reports locked afterwards. This verifies the memory protection state, not a byte-for-byte read-back of calibration data.
 
-"
-            "Do you want to save these calibration values?",
+Do you want to save these calibration values?""",
             Gtk.ButtonsType.YES_NO,
             Gtk.MessageType.WARNING,
         ) != Gtk.ResponseType.YES:
             raise CalibrationError(
-                "Calibration was not saved. It is temporary until the controller is "
-                "powered off; hold the PS button for 10 seconds to return to the "
-                "previous saved calibration."
+                "Calibration was not saved. It is temporary until the controller is powered off; hold the PS button for 10 seconds to return to the previous saved calibration."
             )
 
         if on_status:
@@ -199,22 +170,20 @@ Start the 15-second range capture?",
             raise CalibrationError("Save completed without a confirmed locked NVS state.")
         if on_status:
             on_status("Hardware calibration saved.")
+
         _message(
             parent,
             "Calibration save sequence completed",
-            "The controller acknowledged the calibration steps and NVS now reports LOCKED.
+            """The controller acknowledged the calibration steps and NVS now reports LOCKED.
 
-"
-            "Disconnect safely, power-cycle the controller, then connect it to your PS5 "
-            "and run a drift test. StickFix cannot independently read back the stored "
-            "calibration values, so the PS5 test is the final confirmation.
+Disconnect safely, power-cycle the controller, then connect it to your PS5 and run a drift test. StickFix cannot independently read back the stored calibration values, so the PS5 test is the final confirmation.
 
-"
-            "If the drift remains, the stick may be mechanically worn.",
+If the drift remains, the stick may be mechanically worn.""",
             Gtk.ButtonsType.OK,
             Gtk.MessageType.INFO,
         )
         return True
+
     except Exception as exc:
         warning = str(exc)
         if phase_incomplete:
@@ -222,8 +191,12 @@ Start the 15-second range capture?",
                 "\n\nA calibration phase may be left open. Do not start another pass. "
                 "Power the controller off (hold PS for 10 seconds), then reconnect it."
             )
-        _message(parent, "Hardware calibration stopped", warning, Gtk.ButtonsType.OK, Gtk.MessageType.ERROR)
+        _message(
+            parent, "Hardware calibration stopped", warning,
+            Gtk.ButtonsType.OK, Gtk.MessageType.ERROR,
+        )
         return False
+
     finally:
         if session is not None:
             try:
@@ -232,9 +205,7 @@ Start the 15-second range capture?",
                 _message(
                     parent,
                     "Controller cleanup warning",
-                    "StickFix could not confirm USB cleanup. If NVS may be unlocked, "
-                    "do not begin another calibration. Power off the controller and "
-                    "reconnect it before further use.",
+                    "StickFix could not confirm USB cleanup. If NVS may be unlocked, do not begin another calibration. Power off the controller and reconnect it before further use.",
                     Gtk.ButtonsType.OK,
                     Gtk.MessageType.ERROR,
                 )
