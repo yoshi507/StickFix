@@ -58,12 +58,17 @@ class ProtocolTests(unittest.TestCase):
         class Config:
             def __iter__(self): return iter([Interface()])
         class Device(FakeUsb):
-            def set_configuration(self): pass
+            def __init__(self):
+                super().__init__()
+                self.configuration_calls = 0
+            def set_configuration(self):
+                self.configuration_calls += 1
             def get_active_configuration(self): return Config()
             def is_kernel_driver_active(self, interface): return True
             def detach_kernel_driver(self, interface): self.detached = interface
             def attach_kernel_driver(self, interface): self.attached = interface
         class Core:
+            USBError = Exception
             def __init__(self, device): self.device = device
             def find(self, **kwargs): return self.device
         class Util:
@@ -76,6 +81,8 @@ class ProtocolTests(unittest.TestCase):
         session = DualSenseCalibration.connect(module)
         self.assertEqual(session.interface_number, 3)
         self.assertEqual(util.claimed, [3])
+        self.assertEqual(device.configuration_calls, 0,
+                         "must reuse the active USB configuration")
         self.assertEqual(device.detached, 3)
         session.close()
         self.assertEqual(util.released, [3])
