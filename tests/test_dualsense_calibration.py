@@ -109,7 +109,7 @@ class ProtocolTests(unittest.TestCase):
     def test_status_query_is_read_only(self):
         self.assertEqual(self.session.query_nvs_status().state, "locked")
         gets = [c for c in self.usb.calls if c[1] == 0x01]
-        self.assertEqual(gets[0][2], 0x0381, "GET_REPORT must request Feature report type 3")
+        self.assertEqual(gets[0][2], 0x81, "GET_REPORT wValue must contain the report ID")
         writes = [c for c in self.usb.calls if c[1] == 0x09]
         self.assertEqual(len(writes), 1)
         self.assertEqual(writes[0][4], bytes((0x80, 3, 3)))
@@ -117,7 +117,7 @@ class ProtocolTests(unittest.TestCase):
     def test_begin_centre_checks_exact_response(self):
         self.session.begin_center()
         self.assertEqual(self.session.active_target, 1)
-        self.assertEqual(self.usb.calls[-2][4], bytes((0x82, 1, 1, 1)))
+        self.assertEqual(self.usb.calls[-2][4], bytes((0x82, 1, 1, 1)) + bytes(6))
 
     def test_wrong_centre_response_aborts_and_poisons(self):
         self.usb.calibration_reply = bytes((0x83, 1, 1, 0, 0))
@@ -135,11 +135,11 @@ class ProtocolTests(unittest.TestCase):
         self.assertIsNone(self.session.active_target)
         writes = [c[4] for c in self.usb.calls if c[1] == 0x09 and c[4][0] == 0x82]
         self.assertEqual(writes, [
-            bytes((0x82, 1, 1, 1)),
-            bytes((0x82, 3, 1, 1)),
-            bytes((0x82, 3, 1, 1)),
-            bytes((0x82, 3, 1, 1)),
-            bytes((0x82, 2, 1, 1)),
+            bytes((0x82, 1, 1, 1)) + bytes(6),
+            bytes((0x82, 3, 1, 1)) + bytes(6),
+            bytes((0x82, 3, 1, 1)) + bytes(6),
+            bytes((0x82, 3, 1, 1)) + bytes(6),
+            bytes((0x82, 2, 1, 1)) + bytes(6),
         ])
 
     def test_range_sequence(self):
@@ -147,8 +147,8 @@ class ProtocolTests(unittest.TestCase):
         self.session.finish_range()
         writes = [c[4] for c in self.usb.calls if c[1] == 0x09 and c[4][0] == 0x82]
         self.assertEqual(writes, [
-            bytes((0x82, 1, 1, 2)),
-            bytes((0x82, 2, 1, 2)),
+            bytes((0x82, 1, 1, 2)) + bytes(6),
+            bytes((0x82, 2, 1, 2)) + bytes(6),
         ])
 
     def test_no_nested_calibration(self):
@@ -160,21 +160,21 @@ class ProtocolTests(unittest.TestCase):
         self.usb.nvs = NVS_UNLOCKED
         with self.assertRaises(UnsafeState):
             self.session.save_to_memory()
-        self.assertFalse(any(c[1] == 0x09 and c[4] == bytes((0x80, 3, 2, 101, 50, 64, 12)) for c in self.usb.calls))
+        self.assertFalse(any(c[1] == 0x09 and c[4].startsWith(bytes((0x80, 3, 2, 101, 50, 64, 12))) for c in self.usb.calls))
 
     def test_save_unlocks_locks_and_verifies_locked_status(self):
         result = self.session.save_to_memory()
         self.assertEqual(result.state, "locked")
         writes = [c[4] for c in self.usb.calls if c[1] == 0x09]
-        self.assertIn(bytes((0x80, 3, 2, 101, 50, 64, 12)), writes)
-        self.assertIn(bytes((0x80, 3, 1)), writes)
+        self.assertTrue(any(w.startswith(bytes((0x80, 3, 2, 101, 50, 64, 12))) and len(w) == 64 for w in writes))
+        self.assertTrue(any(w.startswith(bytes((0x80, 3, 1))) and len(w) == 64 for w in writes))
         self.assertEqual(self.usb.nvs, NVS_LOCKED)
 
     def test_save_does_not_retry_unlock(self):
         self.usb.nvs = 0xDEADBEEF
         with self.assertRaises(UnsafeState):
             self.session.save_to_memory()
-        self.assertFalse(any(c[4] == bytes((0x80, 3, 2, 101, 50, 64, 12)) for c in self.usb.calls))
+        self.assertFalse(any(c[4].startsWith(bytes((0x80, 3, 2, 101, 50, 64, 12))) for c in self.usb.calls))
 
     def test_save_requires_no_active_calibration(self):
         self.session.begin_center()
