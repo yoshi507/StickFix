@@ -29,7 +29,8 @@ These projects reverse-engineer undocumented Sony controller commands. The origi
 ## Safety limits
 
 - The old calibration is not backed up or restorable by StickFix.
-- Range coverage is guided and user-confirmed, not independently measured by StickFix.\n- StickFix does not read back calibration bytes after saving. A final NVS-locked status verifies the memory lock state, not the contents of the saved calibration.
+- Range coverage is guided and user-confirmed, not independently measured by StickFix.
+- StickFix does not read back calibration bytes after saving. A final NVS-locked status verifies the memory lock state, not the contents of the saved calibration.
 - If a calibration phase is interrupted, the controller may retain an open session. The UI tells the user to power it off (hold PS for 10 seconds) before trying again.
 - If the NVS state becomes unknown, do not retry unlock or begin another calibration.
 - Calibration cannot repair worn potentiometers, damaged springs, contamination or other mechanical faults. Recalibrating worn hardware may make drift worse.
