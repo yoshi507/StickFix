@@ -26,6 +26,8 @@ class FakeUsb:
             self.nvs_status = 0x03030200
         elif isinstance(data, bytes) and data[:3] == bytes((0x80, 3, 1)):
             self.nvs_status = 0x03030201
+        elif isinstance(data, bytes) and data[:3] == bytes((0x82, 2, 1)):
+            self.response = bytes((0x83, 1, data[3], 1, 2))
         return len(data) if isinstance(data, bytes) else 0
 
 
@@ -86,7 +88,8 @@ class CalibrationProtocolTests(unittest.TestCase):
         self.session.unlock_persistent(confirmed=True)
         self.session.close()
         self.assertFalse(self.session.unlocked)
-        self.assertEqual(self.usb.calls[-1][4], bytes((0x80, 3, 1)))
+        writes = [call[4] for call in self.usb.calls if call[1] == 0x09]
+        self.assertEqual(writes[-2], bytes((0x80, 3, 1)))
 
     def test_closed_session_rejects_operations(self):
         self.session.close()
