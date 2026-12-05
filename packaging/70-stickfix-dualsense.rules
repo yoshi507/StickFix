@@ -1,3 +1,4 @@
-# Grant the active desktop user access to the standard DualSense USB device.
-# Required by StickFix's optional persistent hardware calibration feature.
-SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="054c", ATTR{idProduct}=="0ce6", TAG+="uaccess"
+# Grant the active desktop user access to the standard DualSense HID device.
+# Hardware calibration uses hidraw feature-report ioctls; the kernel PlayStation
+# HID driver stays attached and manages the underlying USB interface.
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{idVendor}=="054c", ATTRS{idProduct}=="0ce6", TAG+="uaccess"
