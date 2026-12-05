@@ -54,7 +54,7 @@ Then **log out and back in** (or reboot). Flatpak additionally needs host device
 
 ## Persistent DualSense hardware calibration
 
-StickFix 0.3.3 fixes USB interface setup and installs live-correction permissions for hardware calibration: it reuses the controller's active USB configuration instead of resetting it while the Linux PlayStation HID driver is attached. The guided hardware-calibration wizard for the **standard wired DualSense** (USB `054c:0ce6`). DualSense Edge, DualShock 4, Bluetooth and third-party controllers are not supported.
+StickFix 0.3.3 installs the uinput permissions needed for live correction. StickFix 0.3.2 also fixes USB interface setup for hardware calibration by reusing the controller's active USB configuration instead of resetting it while the Linux PlayStation HID driver is attached. The guided hardware-calibration wizard for the **standard wired DualSense** (USB `054c:0ce6`). DualSense Edge, DualShock 4, Bluetooth and third-party controllers are not supported.
 
 1. Run the ordinary drift test first.
 2. Select **Recalibrate controller hardware (PS5)**.
