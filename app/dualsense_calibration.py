@@ -262,14 +262,24 @@ class DualSenseCalibration:
         }
         return NvsStatus(states.get(value, "unknown"), value)
 
-    def _calibration_command(self, operation: int, target: int, expected_status) -> bytes:
+    def _calibration_command(self, operation: int, target: int, expected_status=None) -> bytes:
         raw = self._request(0x82, bytes((operation, 1, target)), 0x83)
-        statuses = expected_status if isinstance(expected_status, tuple) else (expected_status,)
-        if raw[:3] != bytes((1, target, 1)) or raw[3] not in statuses:
-            expected = ','.join(hex(x) for x in statuses)
+        # The reply prefix echoes device, target and operation. Finish (opcode 2)
+        # is specified as the three-byte response 01 <target> 02; hidraw may
+        # expose a fourth trailing byte, which is not part of that reply.
+        expected_prefix = bytes((1, target, operation))
+        statuses = expected_status if isinstance(expected_status, tuple) else (
+            (expected_status,) if expected_status is not None else ()
+        )
+        valid_prefix = raw[:3] == expected_prefix
+        valid_status = operation == 2 or (len(raw) >= 4 and raw[3] in statuses)
+        if not valid_prefix or not valid_status:
+            expected = "prefix " + expected_prefix.hex()
+            if statuses:
+                expected += " / status " + ",".join(hex(x) for x in statuses)
             self.poisoned = True
             raise ProtocolMismatch(
-                'Calibration response mismatch (expected status ' + expected + ', got ' + raw[:4].hex() + '). '
+                'Calibration response mismatch (expected ' + expected + ', got ' + raw[:4].hex() + '). '
                 'The controller may have accepted the command; reconnect before retrying.'
             )
         return raw[:4]
@@ -291,7 +301,7 @@ class DualSenseCalibration:
         self._ensure_ready()
         if self.active_target != 1:
             raise UnsafeState("Centre calibration is not active.")
-        self._calibration_command(2, 1, 0x02)
+        self._calibration_command(2, 1)
         self.active_target = None
 
     def begin_range(self) -> None:
@@ -305,7 +315,7 @@ class DualSenseCalibration:
         self._ensure_ready()
         if self.active_target != 2:
             raise UnsafeState("Range calibration is not active.")
-        self._calibration_command(2, 2, 0x02)
+        self._calibration_command(2, 2)
         self.active_target = None
 
     def _nvs_command(self, action: int, key: bytes | None = None) -> None:
