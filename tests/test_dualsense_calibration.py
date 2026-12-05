@@ -27,8 +27,6 @@ class FakeHidraw:
             self.nvs = NVS_UNLOCKED
         elif report_id == 0x80 and payload[:2] == bytes((3, 1)):
             self.nvs = NVS_LOCKED
-        elif report_id == 0x82 and payload[:3] == bytes((1, 1, 1)):
-            self.calibration_reply = bytes((1, 1, 1, 0xFF)) + bytes(59)
         elif report_id == 0x82 and payload[:3] == bytes((2, 1, 1)):
             self.calibration_reply = bytes((1, 1, 1, 0x02)) + bytes(59)
         elif report_id == 0x82 and payload[:3] == bytes((1, 1, 2)):
