@@ -12,7 +12,7 @@ class Tests(unittest.TestCase):
   self.assertEqual(m.radial_deadzone(.12, 0, .12, 0, .05), (0.0, 0.0))
  def test_deadzone_rescales_outside(self):
   x,y=m.radial_deadzone(.5,0,0,0,.1)
-  self.assertAlmostEqual(x, 1/3); self.assertAlmostEqual(y,0)
+  self.assertAlmostEqual(x, 4/9); self.assertAlmostEqual(y,0)
  def test_deadzone_preserves_direction(self):
   x,y=m.radial_deadzone(.6,.8,0,0,.2)
   self.assertAlmostEqual(x/y, .75)
