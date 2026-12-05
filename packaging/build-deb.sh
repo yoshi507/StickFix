@@ -10,13 +10,15 @@ Package: stickfix
 Version: $VERSION
 Architecture: all
 Maintainer: StickFix contributors <noreply@github.com>
-Depends: python3, python3-gi, gir1.2-gtk-3.0
+Depends: python3, python3-gi, gir1.2-gtk-3.0, python3-usb
 Section: utils
 Priority: optional
 Description: Linux game-controller drift diagnostics
  Lightweight GTK application for inspecting controller stick axes and measuring drift.
 EOF
-install -m 0644 "$ROOT/app/stickfix.py" "$STAGE/usr/lib/stickfix/stickfix.py"\ninstall -m 0644 "$ROOT/app/dualsense_calibration.py" "$STAGE/usr/lib/stickfix/dualsense_calibration.py"\ninstall -m 0644 "$ROOT/app/hardware_wizard.py" "$STAGE/usr/lib/stickfix/hardware_wizard.py"
+install -m 0644 "$ROOT/app/stickfix.py" "$STAGE/usr/lib/stickfix/stickfix.py"
+install -m 0644 "$ROOT/app/dualsense_calibration.py" "$STAGE/usr/lib/stickfix/dualsense_calibration.py"
+install -m 0644 "$ROOT/app/hardware_wizard.py" "$STAGE/usr/lib/stickfix/hardware_wizard.py"
 install -m 0755 "$ROOT/packaging/stickfix-launcher.sh" "$STAGE/usr/bin/stickfix"
 install -m 0644 "$ROOT/packaging/io.github.yoshi507.StickFix.desktop" "$STAGE/usr/share/applications/io.github.yoshi507.StickFix.desktop"
 install -m 0644 "$ROOT/packaging/io.github.yoshi507.StickFix.svg" "$STAGE/usr/share/icons/hicolor/scalable/apps/io.github.yoshi507.StickFix.svg"
