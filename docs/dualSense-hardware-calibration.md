@@ -13,7 +13,7 @@
 3. Centre calibration begins, captures the neutral centre three times, and validates the controller response for each operation.
 4. Range calibration begins; the user rotates both sticks around the full outer travel for at least 15 seconds.
 5. The app asks separately before saving.
-6. Saving sends the NVS unlock command once, then the lock command. A lock failure can trigger one lock-only retry; unlock is never retried.
+6. Saving sends the NVS unlock command once, then the lock command. If the lock response is uncertain, the app marks NVS state unknown and stops; unlock is never retried.
 7. The app queries NVS again and reports completion only if it reports locked.
 
 The GTK wizard closes the evdev handle before claiming the USB interface, then reopens the input device when the wizard exits. The range phase is timed and asks the user to confirm the required rotations; it does not independently measure the stick trajectory yet.
