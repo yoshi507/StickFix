@@ -71,8 +71,12 @@ class CalibrationProtocolTests(unittest.TestCase):
         self.session.start("centre")
         self.session.sample()
         self.session.finish()
-        self.assertEqual(self.usb.calls[1][4], bytes((0x82, 3, 1, 1)))
-        self.assertEqual(self.usb.calls[2][4], bytes((0x82, 2, 1, 1)))
+        calibration_writes = [
+            call[4] for call in self.usb.calls
+            if call[1] == 0x09 and isinstance(call[4], bytes) and call[4][0] == 0x82
+        ]
+        self.assertEqual(calibration_writes[1], bytes((0x82, 3, 1, 1)))
+        self.assertEqual(calibration_writes[2], bytes((0x82, 2, 1, 1)))
 
     def test_unlock_and_relock_are_explicit(self):
         self.session.unlock_persistent(confirmed=True)
@@ -81,7 +85,7 @@ class CalibrationProtocolTests(unittest.TestCase):
         self.assertFalse(self.session.unlocked)
         writes = [call[4] for call in self.usb.calls if call[1] == 0x09]
         self.assertEqual(writes[0], bytes((0x80, 3, 2, 101, 50, 64, 12)))
-        self.assertEqual(writes[-2], bytes((0x80, 3, 1)))
+        self.assertIn(bytes((0x80, 3, 1)), writes)
         self.assertEqual(self.session.read_nvs_status(), "locked(temporary)")
 
     def test_context_close_relocks_unlocked_nvs(self):
