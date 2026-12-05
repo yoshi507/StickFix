@@ -93,8 +93,15 @@ class VirtualController:
             setup = struct.pack("=HHHH80sI", bustype, vendor, product, version, name, 0)
             fcntl.ioctl(self.fd, self.UI_DEV_SETUP, setup)
 
+            # Start the virtual sticks at their corrected resting values, not
+            # at the drifting raw values reported by the physical controller.
+            corrected_initial = {}
+            for pair in self.pairs:
+                corrected_initial[pair[0]], corrected_initial[pair[1]] = self._corrected_pair(pair)
+
             for code, axis in self.source.axes.items():
-                abs_setup = struct.pack("=H2xiiiiii", code, axis["value"],
+                initial_value = corrected_initial.get(code, axis["value"])
+                abs_setup = struct.pack("=H2xiiiiii", code, initial_value,
                     axis["min"], axis["max"], axis.get("fuzz", 0),
                     axis.get("flat", 0), axis.get("resolution", 0))
                 fcntl.ioctl(self.fd, self.UI_ABS_SETUP, abs_setup)
