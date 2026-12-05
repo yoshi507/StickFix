@@ -16,7 +16,7 @@
 6. Saving sends the NVS unlock command once, then the lock command. If the lock response is uncertain, the app marks NVS state unknown and stops; unlock is never retried.
 7. The app queries NVS again and reports completion only if it reports locked.
 
-The GTK wizard closes the evdev handle before claiming the USB interface, then reopens the input device when the wizard exits. The range phase reads the DualSense USB input report and requires all four stick axes to reach both ends of their travel, with at least 100 samples over a minimum 15-second capture.
+The app discovers the HID interface by locating the standard USB input endpoint (0x84), claims that interface, and uses the same interface index for feature reports. It closes the evdev handle before claiming USB, then reopens the input device when the wizard exits. The range phase reads the DualSense USB input report and requires all four stick axes to reach both ends of their travel, with at least 100 samples over a minimum 15-second capture.
 
 ## Protocol references
 
