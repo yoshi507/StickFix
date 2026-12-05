@@ -161,7 +161,7 @@ class InputDevice:
             self.is_gamepad = bit_set(keybits, 0x120) or bit_set(keybits, 0x130) or any(word in lower_name for word in ("controller", "gamepad", "joystick", "dualsense", "playstation", "xbox"))
             bits = ioctl_read(self.fd, ioc_read(0x20 + EV_ABS, 64), 64)
             self.axes = {}
-            for code in AXES:
+            for code in self.capabilities.get(EV_ABS, []):
                 if bit_set(bits, code):
                     raw = ioctl_read(self.fd, ioc_read(0x40 + code, ABSINFO.size), ABSINFO.size)
                     value, lo, hi, fuzz, flat, resolution = ABSINFO.unpack(raw)
