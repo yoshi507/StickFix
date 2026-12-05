@@ -16,7 +16,7 @@
 6. Saving sends the NVS unlock command once, then the lock command. A lock failure can trigger one lock-only retry; unlock is never retried.
 7. The app queries NVS again and reports completion only if it reports locked.
 
-The GTK wizard closes the evdev handle before claiming the USB interface, then reopens the input device when the wizard exits.
+The GTK wizard closes the evdev handle before claiming the USB interface, then reopens the input device when the wizard exits. The range phase is timed and asks the user to confirm the required rotations; it does not independently measure the stick trajectory yet.
 
 ## Protocol references
 
@@ -29,7 +29,7 @@ These projects reverse-engineer undocumented Sony controller commands. The origi
 ## Safety limits
 
 - The old calibration is not backed up or restorable by StickFix.
-- StickFix does not read back calibration bytes after saving. A final NVS-locked status verifies the memory lock state, not the contents of the saved calibration.
+- Range coverage is guided and user-confirmed, not independently measured by StickFix.\n- StickFix does not read back calibration bytes after saving. A final NVS-locked status verifies the memory lock state, not the contents of the saved calibration.
 - If a calibration phase is interrupted, the controller may retain an open session. The UI tells the user to power it off (hold PS for 10 seconds) before trying again.
 - If the NVS state becomes unknown, do not retry unlock or begin another calibration.
 - Calibration cannot repair worn potentiometers, damaged springs, contamination or other mechanical faults. Recalibrating worn hardware may make drift worse.
