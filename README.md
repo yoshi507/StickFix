@@ -51,7 +51,7 @@ StickFix 0.3.0 adds a guided hardware-calibration wizard for the **standard wire
 1. Run the ordinary drift test first.
 2. Select **Recalibrate controller hardware (PS5)**.
 3. Follow the centre-capture instructions with both sticks untouched.
-4. Rotate both sticks slowly around their full travel during the range phase.
+4. Rotate both sticks slowly around their full travel during the range phase. StickFix requires a timed 15-second capture and your confirmation that the rotations were completed; it does not independently measure the stick trajectory yet.
 5. Explicitly confirm the NVS save step.
 
 The wizard checks that controller NVS reports locked before starting, validates calibration responses, then performs the documented NVS unlock → lock sequence and checks that NVS reports locked again. It never retries an unlock. If the controller stops responding or the memory state is uncertain, the wizard stops rather than sending more commands.
