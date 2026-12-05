@@ -54,7 +54,7 @@ Then **log out and back in** (or reboot). Flatpak additionally needs host device
 
 ## Persistent DualSense hardware calibration
 
-StickFix 0.3.5 corrects the GET_REPORT request encoding used by hardware calibration. StickFix 0.3.3 installs the uinput permissions needed for live correction, and 0.3.2 fixes USB interface setup by reusing the controller's active configuration. The guided hardware-calibration wizard for the **standard wired DualSense** (USB `054c:0ce6`). DualSense Edge, DualShock 4, Bluetooth and third-party controllers are not supported.
+StickFix 0.3.7 uses Linux hidraw feature-report ioctls for hardware calibration. It leaves the kernel PlayStation HID driver attached and reads full descriptor-sized feature reports. The guided hardware-calibration wizard supports the **standard wired DualSense** (USB `054c:0ce6`). DualSense Edge, DualShock 4, Bluetooth and third-party controllers are not supported.
 
 1. Run the ordinary drift test first.
 2. Select **Recalibrate controller hardware (PS5)**.
@@ -72,7 +72,7 @@ The protocol research and PyUSB dependency are credited in [THIRD_PARTY_NOTICES.
 
 ## Debian / Ubuntu / Linux Mint
 
-Download the `.deb` from [GitHub Releases](https://github.com/yoshi507/StickFix/releases), then run `sudo apt install ./stickfix_0.3.5_all.deb`.
+Download the `.deb` from [GitHub Releases](https://github.com/yoshi507/StickFix/releases), then run `sudo apt install ./stickfix_0.3.7_all.deb`.
 
 ## Flatpak
 
@@ -80,7 +80,7 @@ Download `stickfix.flatpak` from Releases, then run `flatpak install --user stic
 
 ## USB permissions
 
-The Debian package installs a udev rule granting the active desktop user access to a standard DualSense USB device. Unplug and reconnect the controller after installation. For Flatpak or running from source, install the rule manually:
+The Debian package installs a udev rule granting the active desktop user access to the standard DualSense hidraw device. Unplug and reconnect the controller after installation. For Flatpak or running from source, install the rule manually:
 
 ```bash
 sudo install -Dm644 packaging/70-stickfix-dualsense.rules /usr/lib/udev/rules.d/70-stickfix-dualsense.rules
