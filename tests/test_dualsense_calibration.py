@@ -13,12 +13,19 @@ class FakeUsb:
     def __init__(self):
         self.calls = []
         self.response = bytes((0x83, 1, 1, 1, 0xFF))
-        self.write_result = None
+        self.nvs_status = 0x03030201
 
     def ctrl_transfer(self, request_type, request, value, index, data, timeout=None):
         self.calls.append((request_type, request, value, index, data))
         if request == 0x01:
+            report_id = value & 0xFF
+            if report_id == 0x81:
+                return bytes((0x81,)) + self.nvs_status.to_bytes(4, "big") + bytes(60)
             return self.response
+        if isinstance(data, bytes) and data[:3] == bytes((0x80, 3, 2)):
+            self.nvs_status = 0x03030200
+        elif isinstance(data, bytes) and data[:3] == bytes((0x80, 3, 1)):
+            self.nvs_status = 0x03030201
         return len(data) if isinstance(data, bytes) else 0
 
 
@@ -70,8 +77,10 @@ class CalibrationProtocolTests(unittest.TestCase):
         self.assertTrue(self.session.unlocked)
         self.session.lock_persistent()
         self.assertFalse(self.session.unlocked)
-        self.assertEqual(self.usb.calls[0][4], bytes((0x80, 3, 2, 101, 50, 64, 12)))
-        self.assertEqual(self.usb.calls[1][4], bytes((0x80, 3, 1)))
+        writes = [call[4] for call in self.usb.calls if call[1] == 0x09]
+        self.assertEqual(writes[0], bytes((0x80, 3, 2, 101, 50, 64, 12)))
+        self.assertEqual(writes[-2], bytes((0x80, 3, 1)))
+        self.assertEqual(self.session.read_nvs_status(), "locked(temporary)")
 
     def test_context_close_relocks_unlocked_nvs(self):
         self.session.unlock_persistent(confirmed=True)
