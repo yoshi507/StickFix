@@ -57,7 +57,9 @@ class DualSenseCalibration:
 
     TARGET_CENTRE = 1
     TARGET_RANGE = 2
-    EXPECTED_READY = lambda target: bytes((1, target, 1, 0xFF))
+    @staticmethod
+    def EXPECTED_READY(target: int) -> bytes:
+        return bytes((1, target, 1, 0xFF))
 
     def __init__(self, device: UsbTransport):
         if getattr(device, "idVendor", None) != SONY_VID or getattr(device, "idProduct", None) != DUALSENSE_PID:
@@ -163,6 +165,32 @@ class DualSenseCalibration:
         # Reverse-engineered DualSense factory-service unlock sequence.
         self.set_feature_report(0x80, bytes((3, 2, 101, 50, 64, 12)))
         self.unlocked = True
+        try:
+            status = self.read_nvs_status()
+            if status != "unlocked(permanent)":
+                raise ProtocolMismatch(
+                    f"Controller did not confirm NVS unlock (status: {status})."
+                )
+        except Exception:
+            # Best effort: never leave a possibly unlocked NVS session behind.
+            try:
+                self.lock_persistent()
+            finally:
+                raise
+
+    def read_nvs_status(self) -> str:
+        """Read the controller's NVS mirror status using the research status command."""
+        self._ensure_open()
+        self.set_feature_report(0x80, bytes((3, 3)))
+        payload = self.get_feature_report(0x81, 64)
+        if len(payload) < 4:
+            raise ProtocolMismatch("NVS status report was too short.")
+        code = int.from_bytes(payload[:4], "big")
+        return {
+            0x03030200: "unlocked(permanent)",
+            0x03030201: "locked(temporary)",
+            0x15010100: "pending_reboot",
+        }.get(code, f"unknown({code:#010x})")
 
     def begin_centre(self) -> CalibrationStatus:
         return self._send_calibration_command(1, self.TARGET_CENTRE)
@@ -217,6 +245,11 @@ class DualSenseCalibration:
             # Always attempt to re-lock, including after a failed calibration step.
             self.set_feature_report(0x80, bytes((3, 1)))
             self.unlocked = False
+            status = self.read_nvs_status()
+            if status != "locked(temporary)":
+                raise ProtocolMismatch(
+                    f"Controller did not confirm NVS re-lock (status: {status})."
+                )
 
     def close(self) -> None:
         if self.closed:
