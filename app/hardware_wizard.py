@@ -9,11 +9,16 @@ from gi.repository import Gtk, GLib
 from dualsense_calibration import CalibrationError, DualSenseCalibration, UnsafeState
 
 
-def _message(parent, title, body, buttons=Gtk.ButtonsType.OK, kind=Gtk.MessageType.INFO):
+def _message(parent, title, body, buttons=Gtk.ButtonsType.OK, kind=Gtk.MessageType.INFO, custom_buttons=None):
     dialog = Gtk.MessageDialog(
-        transient_for=parent, modal=True, message_type=kind, buttons=buttons,
+        transient_for=parent, modal=True, message_type=kind,
+        buttons=Gtk.ButtonsType.NONE if custom_buttons else buttons,
         text=title,
     )
+    if custom_buttons:
+        for label, response in custom_buttons:
+            dialog.add_button(label, response)
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
     dialog.format_secondary_text(body)
     response = dialog.run()
     dialog.destroy()
@@ -113,8 +118,9 @@ def run_hardware_calibration(parent, on_status=None):
 • The previous calibration cannot currently be backed up or restored by StickFix.
 
 Continue only if you accept these risks.""",
-        Gtk.ButtonsType.CANCEL,
+        Gtk.ButtonsType.NONE,
         Gtk.MessageType.WARNING,
+        custom_buttons=(("Cancel", Gtk.ResponseType.CANCEL), ("Continue", Gtk.ResponseType.OK)),
     ) != Gtk.ResponseType.OK:
         return False
 

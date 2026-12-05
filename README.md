@@ -47,7 +47,7 @@ Then **log out and back in** (or reboot), reconnect the controller, and retry. T
 
 ## Persistent DualSense hardware calibration
 
-StickFix 0.3.0 adds a guided hardware-calibration wizard for the **standard wired DualSense** (USB `054c:0ce6`). DualSense Edge, DualShock 4, Bluetooth and third-party controllers are not supported.
+StickFix 0.3.1 adds a guided hardware-calibration wizard for the **standard wired DualSense** (USB `054c:0ce6`). DualSense Edge, DualShock 4, Bluetooth and third-party controllers are not supported.
 
 1. Run the ordinary drift test first.
 2. Select **Recalibrate controller hardware (PS5)**.
@@ -65,7 +65,7 @@ The protocol research and PyUSB dependency are credited in [THIRD_PARTY_NOTICES.
 
 ## Debian / Ubuntu / Linux Mint
 
-Download the `.deb` from [GitHub Releases](https://github.com/yoshi507/StickFix/releases), then run `sudo apt install ./stickfix_0.3.0_all.deb`.
+Download the `.deb` from [GitHub Releases](https://github.com/yoshi507/StickFix/releases), then run `sudo apt install ./stickfix_0.3.1_all.deb`.
 
 ## Flatpak
 
