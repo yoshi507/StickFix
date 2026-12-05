@@ -27,8 +27,8 @@ modules:
   - name: pyusb
     buildsystem: simple
     build-commands:
-      - python3 setup.py install --prefix=/app
+      - DEST="$(python3 -c "import sysconfig; print(sysconfig.get_path('purelib', vars={'base':'/app','platbase':'/app'}))")"; mkdir -p "$DEST"; python3 -m zipfile -e pyusb-1.3.1-py3-none-any.whl "$DEST"
     sources:
-      - type: archive
-        url: https://files.pythonhosted.org/packages/source/p/pyusb/pyusb-1.3.1.tar.gz
-        sha256: 3af070b607467c1c164f49d5b0caabe8ac78dbed9298d703a8dbf9df4052d17e
+      - type: file
+        url: https://files.pythonhosted.org/packages/py3/p/pyusb/pyusb-1.3.1-py3-none-any.whl
+        sha256: bf9b754557af4717fe80c2b07cc2b923a9151f5c08d17bdb5345dac09d6a0434
