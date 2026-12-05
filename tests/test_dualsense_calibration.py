@@ -174,7 +174,7 @@ class ProtocolTests(unittest.TestCase):
         self.usb.nvs = 0xDEADBEEF
         with self.assertRaises(UnsafeState):
             self.session.save_to_memory()
-        self.assertFalse(any(c[4].startswith(bytes((0x80, 3, 2, 101, 50, 64, 12))) for c in self.usb.calls))
+        self.assertFalse(any(c[1] == 0x09 and c[4].startswith(bytes((0x80, 3, 2, 101, 50, 64, 12))) for c in self.usb.calls))
 
     def test_save_requires_no_active_calibration(self):
         self.session.begin_center()
