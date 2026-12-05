@@ -8,7 +8,8 @@ Native Linux controller diagnostics and live stick-drift correction.
 - **Live correction mode:** calibrates the resting stick centre, creates a virtual controller through Linux uinput, and applies a configurable radial deadzone to the left and right sticks.
 - Forwards buttons, triggers, hats, and supported controller input events to the virtual controller.
 - Exports JSON diagnostic reports and software deadzone profiles.
-- No telemetry, accounts, background services, or network access.\n- Experimental guided persistent hardware calibration for standard DualSense over USB.
+- No telemetry, accounts, background services, or network access.
+- Experimental guided persistent hardware calibration for standard DualSense over USB.
 
 ## Live correction
 
