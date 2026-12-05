@@ -12,7 +12,9 @@ modules:
   - name: stickfix
     buildsystem: simple
     build-commands:
-      - install -Dm755 app/stickfix.py /app/bin/stickfix.py\n      - install -Dm644 app/dualsense_calibration.py /app/bin/dualsense_calibration.py\n      - install -Dm644 app/hardware_wizard.py /app/bin/hardware_wizard.py
+      - install -Dm755 app/stickfix.py /app/bin/stickfix.py
+      - install -Dm644 app/dualsense_calibration.py /app/bin/dualsense_calibration.py
+      - install -Dm644 app/hardware_wizard.py /app/bin/hardware_wizard.py
       - install -Dm755 packaging/flatpak-launcher.sh /app/bin/stickfix
       - install -Dm644 packaging/io.github.yoshi507.StickFix.desktop /app/share/applications/io.github.yoshi507.StickFix.desktop
       - install -Dm644 packaging/io.github.yoshi507.StickFix.svg /app/share/icons/hicolor/scalable/apps/io.github.yoshi507.StickFix.svg
