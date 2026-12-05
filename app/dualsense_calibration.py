@@ -86,6 +86,7 @@ class DualSenseCalibration:
         device = usb_core.find(idVendor=SONY_VID, idProduct=DUALSENSE_PID)
         if device is None:
             raise CalibrationError("No standard DualSense found over USB. Bluetooth is not supported.")
+        session = None
         try:
             device.set_configuration()
             config = device.get_active_configuration()
@@ -106,7 +107,7 @@ class DualSenseCalibration:
             usb_util.claim_interface(device, hid_interface)
         except Exception as exc:
             try:
-                if session.detached_kernel_driver:
+                if session is not None and session.detached_kernel_driver:
                     device.attach_kernel_driver(session.interface_number)
             except Exception:
                 pass
