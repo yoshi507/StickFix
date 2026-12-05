@@ -52,6 +52,6 @@ jobs:
         with:
           tag_name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'v0.3.6' || github.ref_name }}
           target_commitish: ${{ github.sha }}
-          name: StickFix v0.3.6
+          name: StickFix v0.3.6 — DualSense USB request fix
           files: dist/*
           generate_release_notes: true
