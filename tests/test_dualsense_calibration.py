@@ -28,11 +28,11 @@ class FakeHidraw:
         elif report_id == 0x80 and payload[:2] == bytes((3, 1)):
             self.nvs = NVS_LOCKED
         elif report_id == 0x82 and payload[:3] == bytes((2, 1, 1)):
-            self.calibration_reply = bytes((1, 1, 1, 0x02)) + bytes(59)
+            self.calibration_reply = bytes((1, 1, 2, 0x01)) + bytes(59)
         elif report_id == 0x82 and payload[:3] == bytes((1, 1, 2)):
             self.calibration_reply = bytes((1, 2, 1, 0x01)) + bytes(59)
         elif report_id == 0x82 and payload[:3] == bytes((2, 1, 2)):
-            self.calibration_reply = bytes((1, 2, 1, 0x02)) + bytes(59)
+            self.calibration_reply = bytes((1, 2, 2, 0x01)) + bytes(59)
 
     def get_feature(self, report_id):
         self.get_calls.append(report_id)
@@ -134,6 +134,14 @@ class ProtocolTests(unittest.TestCase):
             self.session.begin_center()
         with self.assertRaises(UnsafeState):
             self.session.begin_center()
+
+    def test_center_finish_accepts_real_hidraw_reply(self):
+        self.session.begin_center()
+        # Observed on hardware: 01 01 02 01. The specified finish reply
+        # is the first three bytes; byte four is trailing data, not status.
+        self.usb.calibration_reply = bytes((1, 1, 2, 1)) + bytes(59)
+        self.session.finish_center()
+        self.assertIsNone(self.session.active_target)
 
     def test_center_sequence(self):
         self.session.begin_center()
