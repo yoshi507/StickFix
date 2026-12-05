@@ -59,11 +59,12 @@ class NvsStatus:
 class DualSenseCalibration:
     """Synchronous, single-session USB protocol wrapper with fail-closed state."""
 
-    def __init__(self, device: UsbTransport, usb_util=None):
+    def __init__(self, device: UsbTransport, usb_util=None, interface_number: int = USB_INTERFACE):
         if (getattr(device, "idVendor", None), getattr(device, "idProduct", None)) != (SONY_VID, DUALSENSE_PID):
             raise UnsupportedController("Only a standard DualSense (USB 054c:0ce6) is supported.")
         self.device = device
         self.usb_util = usb_util
+        self.interface_number = interface_number
         self.detached_kernel_driver = False
         self.closed = False
         self.poisoned = False
@@ -85,20 +86,28 @@ class DualSenseCalibration:
         device = usb_core.find(idVendor=SONY_VID, idProduct=DUALSENSE_PID)
         if device is None:
             raise CalibrationError("No standard DualSense found over USB. Bluetooth is not supported.")
-        session = cls(device, usb_util)
         try:
             device.set_configuration()
+            config = device.get_active_configuration()
+            hid_interface = None
+            for interface in config:
+                if any(endpoint.bEndpointAddress == INPUT_ENDPOINT for endpoint in interface):
+                    hid_interface = interface.bInterfaceNumber
+                    break
+            if hid_interface is None:
+                raise CalibrationError("Could not identify the DualSense HID interface (USB input endpoint 0x84 missing).")
+            session = cls(device, usb_util, hid_interface)
             try:
-                if device.is_kernel_driver_active(USB_INTERFACE):
-                    device.detach_kernel_driver(USB_INTERFACE)
+                if device.is_kernel_driver_active(hid_interface):
+                    device.detach_kernel_driver(hid_interface)
                     session.detached_kernel_driver = True
             except (NotImplementedError, AttributeError):
                 pass
-            usb_util.claim_interface(device, USB_INTERFACE)
+            usb_util.claim_interface(device, hid_interface)
         except Exception as exc:
             try:
                 if session.detached_kernel_driver:
-                    device.attach_kernel_driver(USB_INTERFACE)
+                    device.attach_kernel_driver(session.interface_number)
             except Exception:
                 pass
             raise CalibrationError(f"Could not claim the controller USB interface: {exc}") from exc
@@ -113,7 +122,7 @@ class DualSenseCalibration:
     def _get(self, report_id: int, payload_size: int) -> bytes:
         self._ensure_ready()
         raw = bytes(self.device.ctrl_transfer(
-            CLASS_INTERFACE_IN, GET_REPORT, report_id, USB_INTERFACE,
+            CLASS_INTERFACE_IN, GET_REPORT, report_id, self.interface_number,
             payload_size + 1, timeout=1500
         ))
         if len(raw) != payload_size + 1 or raw[0] != report_id:
@@ -127,7 +136,7 @@ class DualSenseCalibration:
         try:
             written = self.device.ctrl_transfer(
                 CLASS_INTERFACE_OUT, SET_REPORT, (3 << 8) | report_id,
-                USB_INTERFACE, packet, timeout=1500
+                self.interface_number, packet, timeout=1500
             )
         except Exception:
             self.poisoned = True
@@ -289,11 +298,11 @@ class DualSenseCalibration:
                 self.nvs_unknown = True
         try:
             if self.usb_util is not None:
-                self.usb_util.release_interface(self.device, USB_INTERFACE)
+                self.usb_util.release_interface(self.device, self.interface_number)
         finally:
             if self.detached_kernel_driver:
                 try:
-                    self.device.attach_kernel_driver(USB_INTERFACE)
+                    self.device.attach_kernel_driver(self.interface_number)
                 except Exception:
                     pass
             self.closed = True
