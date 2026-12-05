@@ -384,7 +384,10 @@ class Window(Gtk.ApplicationWindow):
             self.correction_status.set_text("Correction active. Select the StickFix Virtual controller in Steam or your game.")
         except PermissionError:
             self.correction = None
-            self.correction_status.set_text("Permission denied opening /dev/uinput. See the README for the udev permission setup.")
+            self.correction_status.set_text("Access to /dev/uinput was denied. Install StickFix’s uinput udev rule (included in the .deb), then log out and back in. Flatpak/source users: see the README. Do not run StickFix as root.")
+        except FileNotFoundError:
+            self.correction = None
+            self.correction_status.set_text("The /dev/uinput device is missing. Load the uinput kernel module (sudo modprobe uinput), then retry. The .deb enables it automatically on future boots.")
         except OSError as exc:
             self.correction = None
             self.correction_status.set_text(f"Could not start virtual controller: {exc}")
