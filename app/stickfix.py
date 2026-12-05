@@ -390,7 +390,7 @@ class Window(Gtk.ApplicationWindow):
             self.correction_status.set_text(f"Could not start virtual controller: {exc}")
 
     def install_css(self):
-        css=b"window{background:#111722;color:#edf3fa}label{color:#edf3fa}.muted{color:#9aa9bb}.status{color:#75d6a2;font-weight:bold}.panel,.stick-card{background:#1b2635;border-radius:12px;padding:13px}button{padding:8px 12px}"
+        css=b"window,dialog,messagedialog{background-color:#111722;color:#edf3fa}label,messagedialog label{color:#edf3fa}.muted{color:#9aa9bb}.status{color:#75d6a2;font-weight:bold}.panel,.stick-card{background:#1b2635;border-radius:12px;padding:13px}button{color:#17202c;background-color:#dbe5f1;background-image:none;border:1px solid #7d91a8;border-radius:6px;padding:8px 12px}button label{color:#17202c}button:hover{background-color:#c5d6e8}button:active{background-color:#aebfd2}button:disabled{color:#657386;background-color:#263345;border-color:#3b4a5d}button:disabled label{color:#9aa9bb}"
         p=Gtk.CssProvider(); p.load_from_data(css); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(),p,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
     def card(self,name):
