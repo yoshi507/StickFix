@@ -36,7 +36,7 @@ jobs:
         run: |
           flatpak-builder --force-clean --user --install-deps-from=flathub --repo=flatpak-repo build-dir packaging/io.github.yoshi507.StickFix.yml
           mkdir -p dist
-          flatpak build-bundle flatpak-repo dist/stickfix.flatpak io.github.yoshi507.StickFix stable
+          flatpak build-bundle flatpak-repo dist/stickfix.flatpak io.github.yoshi507.StickFix master
       - uses: actions/upload-artifact@v4
         with: {name: stickfix-flatpak, path: dist/*.flatpak}
   release:
