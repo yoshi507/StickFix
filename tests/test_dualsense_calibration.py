@@ -1,100 +1,114 @@
 import unittest
+from unittest.mock import patch
 
 from app.dualsense_calibration import (
-    CalibrationError, DualSenseCalibration, ProtocolMismatch,
+    CalibrationError, DualSenseCalibration, HidrawDevice, ProtocolMismatch,
     UnsafeState, UnsupportedController, NVS_LOCKED, NVS_UNLOCKED,
+    FEATURE_REPORT_LENGTHS, _hidraw_feature_ioctl,
 )
 
 
-class FakeUsb:
+class FakeHidraw:
     idVendor = 0x054C
     idProduct = 0x0CE6
 
     def __init__(self):
-        self.calls = []
+        self.set_calls = []
+        self.get_calls = []
         self.nvs = NVS_LOCKED
-        self.calibration_reply = bytes((0x83, 1, 1, 1, 0xFF))
+        self.calibration_reply = bytes((1, 1, 1, 0xFF)) + bytes(59)
         self.read_values = [(128, 128, 128, 128)]
         self.read_index = 0
+        self.closed = False
 
-    def read(self, endpoint, size, timeout=None):
+    def set_feature(self, report_id, payload):
+        self.set_calls.append((report_id, bytes(payload)))
+        if report_id == 0x80 and payload[:2] == bytes((3, 2)):
+            self.nvs = NVS_UNLOCKED
+        elif report_id == 0x80 and payload[:2] == bytes((3, 1)):
+            self.nvs = NVS_LOCKED
+        elif report_id == 0x82 and payload[:3] == bytes((1, 1, 1)):
+            self.calibration_reply = bytes((1, 1, 1, 0xFF)) + bytes(59)
+        elif report_id == 0x82 and payload[:3] == bytes((2, 1, 1)):
+            self.calibration_reply = bytes((1, 1, 1, 0x02)) + bytes(59)
+        elif report_id == 0x82 and payload[:3] == bytes((1, 1, 2)):
+            self.calibration_reply = bytes((1, 2, 1, 0x01)) + bytes(59)
+        elif report_id == 0x82 and payload[:3] == bytes((2, 1, 2)):
+            self.calibration_reply = bytes((1, 2, 1, 0x02)) + bytes(59)
+
+    def get_feature(self, report_id):
+        self.get_calls.append(report_id)
+        if report_id == 0x81:
+            return self.nvs.to_bytes(4, "big") + bytes(59)
+        return self.calibration_reply
+
+    def read_input(self, timeout_ms=20):
         values = self.read_values[self.read_index % len(self.read_values)]
         self.read_index += 1
         return bytes((0x01,)) + bytes(values) + bytes(59)
 
-    def ctrl_transfer(self, request_type, request, value, index, data, timeout=None):
-        self.calls.append((request_type, request, value, index, data))
-        if request == 0x01:
-            report_id = value & 0xFF
-            if report_id == 0x81:
-                return bytes((0x81,)) + self.nvs.to_bytes(4, "big") + bytes(60)
-            return self.calibration_reply
-        if isinstance(data, bytes):
-            if data[:3] == bytes((0x80, 3, 2)):
-                self.nvs = NVS_UNLOCKED
-            elif data[:3] == bytes((0x80, 3, 1)):
-                self.nvs = NVS_LOCKED
-            elif data[:3] == bytes((0x82, 1, 1)) and data[3] == 2:
-                self.calibration_reply = bytes((0x83, 1, 2, 1, 1))
-            elif data[:3] == bytes((0x82, 2, 1)):
-                self.calibration_reply = bytes((0x83, 1, data[3], 1, 2))
-            elif data[:3] == bytes((0x82, 2, 2)):
-                self.calibration_reply = bytes((0x83, 1, data[3], 1, 2))
-        return len(data) if isinstance(data, bytes) else 0
+    def close(self):
+        self.closed = True
 
 
 class ProtocolTests(unittest.TestCase):
     def setUp(self):
-        self.usb = FakeUsb()
+        self.usb = FakeHidraw()
         self.session = DualSenseCalibration(self.usb)
 
-    def test_connect_discovers_hid_interface_from_input_endpoint(self):
-        class Endpoint:
-            bEndpointAddress = 0x84
-        class Interface:
-            bInterfaceClass = 3
-            bInterfaceNumber = 3
-            def __iter__(self): return iter([Endpoint()])
-        class Config:
-            def __iter__(self): return iter([Interface()])
-        class Device(FakeUsb):
-            def __init__(self):
-                super().__init__()
-                self.configuration_calls = 0
-            def set_configuration(self):
-                self.configuration_calls += 1
-            def get_active_configuration(self): return Config()
-            def is_kernel_driver_active(self, interface): return True
-            def detach_kernel_driver(self, interface): self.detached = interface
-            def attach_kernel_driver(self, interface): self.attached = interface
-        class Core:
-            USBError = Exception
-            def __init__(self, device): self.device = device
-            def find(self, **kwargs): return self.device
-        class Util:
-            def __init__(self): self.claimed = []; self.released = []
-            def claim_interface(self, device, interface): self.claimed.append(interface)
-            def release_interface(self, device, interface): self.released.append(interface)
-
-        device, util = Device(), Util()
-        module = type("UsbModule", (), {"core": Core(device), "util": util})()
-        session = DualSenseCalibration.connect(module)
-        self.assertEqual(session.interface_number, 3)
-        self.assertEqual(util.claimed, [3])
-        self.assertEqual(device.configuration_calls, 0,
-                         "must reuse the active USB configuration")
-        self.assertEqual(device.detached, 3)
+    def test_connect_uses_hidraw_transport_factory(self):
+        device = FakeHidraw()
+        session = DualSenseCalibration.connect(lambda: device)
+        self.assertIs(session.device, device)
         session.close()
-        self.assertEqual(util.released, [3])
-        self.assertEqual(device.attached, 3)
+        self.assertTrue(device.closed)
 
     def test_rejects_edge(self):
-        edge = FakeUsb()
+        edge = FakeHidraw()
         edge.idProduct = 0x0DF2
         with self.assertRaises(UnsupportedController):
             DualSenseCalibration(edge)
 
-    def test_reads_usb_stick_input_report(self):
+    def test_hidraw_get_feature_uses_full_descriptor_report_length(self):
+        device = HidrawDevice("/dev/hidraw-test", 9, 0x054C, 0x0CE6)
+        seen = {}
+
+        def fake_ioctl(fd, request, packet, mutate):
+            seen["fd"] = fd
+            seen["request"] = request
+            seen["packet"] = bytes(packet)
+            seen["size"] = len(packet)
+            packet[1:5] = NVS_LOCKED.to_bytes(4, "big")
+            return len(packet)
+
+        with patch("app.dualsense_calibration.fcntl.ioctl", side_effect=fake_ioctl):
+            payload = device.get_feature(0x81)
+
+        self.assertEqual(seen["fd"], 9)
+        self.assertEqual(seen["size"], FEATURE_REPORT_LENGTHS[0x81] + 1)
+        self.assertEqual(seen["packet"][0], 0x81)
+        self.assertEqual(seen["request"], _hidraw_feature_ioctl(0x07, 64))
+        self.assertEqual(payload[:4], NVS_LOCKED.to_bytes(4, "big"))
+        device.closed = True  # test descriptor was synthetic
+
+    def test_hidraw_set_feature_pads_to_descriptor_report_length(self):
+        device = HidrawDevice("/dev/hidraw-test", 9, 0x054C, 0x0CE6)
+        seen = {}
+
+        def fake_ioctl(fd, request, packet, mutate):
+            seen["request"] = request
+            seen["packet"] = bytes(packet)
+            return len(packet)
+
+        with patch("app.dualsense_calibration.fcntl.ioctl", side_effect=fake_ioctl):
+            device.set_feature(0x80, bytes((3, 3)))
+
+        self.assertEqual(len(seen["packet"]), 64)
+        self.assertEqual(seen["packet"][:3], bytes((0x80, 3, 3)))
+        self.assertEqual(seen["request"], _hidraw_feature_ioctl(0x06, 64))
+        device.closed = True
+
+    def test_reads_hidraw_input_report(self):
         self.assertEqual(self.session.read_sticks(), (128, 128, 128, 128))
 
     def test_center_stability_preflight_accepts_stationary_sticks(self):
@@ -106,21 +120,18 @@ class ProtocolTests(unittest.TestCase):
         with self.assertRaises(UnsafeState):
             self.session.check_center_stable(duration=0.05, max_span=12, min_samples=2)
 
-    def test_status_query_is_read_only(self):
+    def test_status_query_reads_exact_64_byte_feature_report(self):
         self.assertEqual(self.session.query_nvs_status().state, "locked")
-        gets = [c for c in self.usb.calls if c[1] == 0x01]
-        self.assertEqual(gets[0][2], 0x0381, "GET_REPORT wValue must encode Feature report type (3) and report ID (0x81)")
-        writes = [c for c in self.usb.calls if c[1] == 0x09]
-        self.assertEqual(len(writes), 1)
-        self.assertEqual(writes[0][4], bytes((0x80, 3, 3)) + bytes(61))
+        self.assertEqual(self.usb.get_calls, [0x81])
+        self.assertEqual(self.usb.set_calls, [(0x80, bytes((3, 3)))])
 
     def test_begin_centre_checks_exact_response(self):
         self.session.begin_center()
         self.assertEqual(self.session.active_target, 1)
-        self.assertEqual(self.usb.calls[-2][4], bytes((0x82, 1, 1, 1)) + bytes(6))
+        self.assertEqual(self.usb.set_calls[-1], (0x82, bytes((1, 1, 1))))
 
     def test_wrong_centre_response_aborts_and_poisons(self):
-        self.usb.calibration_reply = bytes((0x83, 1, 1, 0, 0))
+        self.usb.calibration_reply = bytes((1, 1, 1, 0)) + bytes(59)
         with self.assertRaises(ProtocolMismatch):
             self.session.begin_center()
         with self.assertRaises(UnsafeState):
@@ -133,23 +144,19 @@ class ProtocolTests(unittest.TestCase):
         self.session.sample_center()
         self.session.finish_center()
         self.assertIsNone(self.session.active_target)
-        writes = [c[4] for c in self.usb.calls if c[1] == 0x09 and c[4][0] == 0x82]
-        self.assertEqual(writes, [
-            bytes((0x82, 1, 1, 1)) + bytes(6),
-            bytes((0x82, 3, 1, 1)) + bytes(6),
-            bytes((0x82, 3, 1, 1)) + bytes(6),
-            bytes((0x82, 3, 1, 1)) + bytes(6),
-            bytes((0x82, 2, 1, 1)) + bytes(6),
-        ])
+        self.assertEqual(
+            [payload for report, payload in self.usb.set_calls if report == 0x82],
+            [bytes((1, 1, 1)), bytes((3, 1, 1)), bytes((3, 1, 1)),
+             bytes((3, 1, 1)), bytes((2, 1, 1))],
+        )
 
     def test_range_sequence(self):
         self.session.begin_range()
         self.session.finish_range()
-        writes = [c[4] for c in self.usb.calls if c[1] == 0x09 and c[4][0] == 0x82]
-        self.assertEqual(writes, [
-            bytes((0x82, 1, 1, 2)) + bytes(6),
-            bytes((0x82, 2, 1, 2)) + bytes(6),
-        ])
+        self.assertEqual(
+            [payload for report, payload in self.usb.set_calls if report == 0x82],
+            [bytes((1, 1, 2)), bytes((2, 1, 2))],
+        )
 
     def test_no_nested_calibration(self):
         self.session.begin_center()
@@ -160,40 +167,32 @@ class ProtocolTests(unittest.TestCase):
         self.usb.nvs = NVS_UNLOCKED
         with self.assertRaises(UnsafeState):
             self.session.save_to_memory()
-        self.assertFalse(any(c[1] == 0x09 and c[4].startswith(bytes((0x80, 3, 2, 101, 50, 64, 12))) for c in self.usb.calls))
+        self.assertFalse(any(report == 0x80 and payload[:6] == bytes((3, 2, 101, 50, 64, 12))
+                             for report, payload in self.usb.set_calls))
 
     def test_save_unlocks_locks_and_verifies_locked_status(self):
         result = self.session.save_to_memory()
         self.assertEqual(result.state, "locked")
-        writes = [c[4] for c in self.usb.calls if c[1] == 0x09]
-        self.assertTrue(any(w.startswith(bytes((0x80, 3, 2, 101, 50, 64, 12))) and len(w) == 64 for w in writes))
-        self.assertTrue(any(w.startswith(bytes((0x80, 3, 1))) and len(w) == 64 for w in writes))
+        self.assertIn((0x80, bytes((3, 2, 101, 50, 64, 12))), self.usb.set_calls)
+        self.assertIn((0x80, bytes((3, 1))), self.usb.set_calls)
         self.assertEqual(self.usb.nvs, NVS_LOCKED)
 
     def test_save_does_not_retry_unlock(self):
         self.usb.nvs = 0xDEADBEEF
         with self.assertRaises(UnsafeState):
             self.session.save_to_memory()
-        self.assertFalse(any(c[1] == 0x09 and c[4].startswith(bytes((0x80, 3, 2, 101, 50, 64, 12))) for c in self.usb.calls))
+        self.assertFalse(any(report == 0x80 and payload[:6] == bytes((3, 2, 101, 50, 64, 12))
+                             for report, payload in self.usb.set_calls))
 
     def test_save_requires_no_active_calibration(self):
         self.session.begin_center()
         with self.assertRaises(UnsafeState):
             self.session.save_to_memory()
 
-    def test_close_releases_interface_and_restores_kernel_driver(self):
-        class Util:
-            def __init__(self): self.released = []
-            def release_interface(self, device, interface): self.released.append(interface)
-        util = Util()
-        session = DualSenseCalibration(self.usb, util)
-        session.detached_kernel_driver = True
-        attached = []
-        self.usb.attach_kernel_driver = lambda interface: attached.append(interface)
-        session.close()
-        self.assertEqual(util.released, [0])
-        self.assertEqual(attached, [0])
-        self.assertTrue(session.closed)
+    def test_close_closes_hidraw_without_detaching_kernel_driver(self):
+        self.session.close()
+        self.assertTrue(self.usb.closed)
+        self.assertTrue(self.session.closed)
 
 
 if __name__ == "__main__":
