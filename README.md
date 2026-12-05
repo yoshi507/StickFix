@@ -44,6 +44,14 @@ Then **log out and back in** (or reboot), reconnect the controller, and retry. T
 - Some games or launchers may need you to select the virtual controller explicitly.
 - The Flatpak needs host device access for evdev and uinput; its manifest requests `--device=all`.
 
+## Experimental DualSense hardware calibration
+
+A first, **not-yet-user-facing** protocol layer is being developed for persistent DualSense calibration. It currently supports only protocol-level steps for a standard wired DualSense (USB `054c:0ce6`), validates controller echoes, requires explicit confirmation before NVS unlock, and checks the reported NVS lock state.
+
+**Important:** this is an engineering prototype, not a working repair button yet. It is not connected to the GTK interface and has not been validated on physical controllers. Do not use it to write controller memory. The upstream reverse-engineered DualSense commands were tested on limited hardware and carry a real bricking risk. See [the engineering status and safety notes](docs/dualSense-hardware-calibration.md).
+
+The protocol research is credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## Debian / Ubuntu / Linux Mint
 
 Download the `.deb` from [GitHub Releases](https://github.com/yoshi507/StickFix/releases), then run `sudo apt install ./stickfix_0.2.0_all.deb`.
