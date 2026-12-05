@@ -123,7 +123,7 @@ class HidrawDevice:
                 f"Feature report 0x{report_id:02x} payload is too long "
                 f"({len(payload)} > {report_length})."
             )
-        packet = bytearray(bytes((report_id,)) + bytes(payload).ljust(report_length, b"\\x00"))
+        packet = bytearray(bytes((report_id,)) + bytes(payload).ljust(report_length, b"\x00"))
         fcntl.ioctl(self.fd, _hidraw_feature_ioctl(0x06, len(packet)), packet, True)
 
     def read_input(self, timeout_ms: int = 20):
