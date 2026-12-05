@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""StickFix: read-only Linux game-controller diagnostics."""
+"""StickFix: Linux game-controller diagnostics and live drift correction."""
 import errno, fcntl, glob, json, math, os, struct, sys, time
 from datetime import datetime, timezone
 import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, Gdk, GLib
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 EV_ABS = 3
 ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ = 0, 1, 2, 3, 4, 5
 AXES = (ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ)
@@ -34,6 +34,121 @@ def centre_offset_percent(xs, ys):
 def bit_set(bits, code):
     return code // 8 < len(bits) and bool(bits[code//8] & (1 << (code%8)))
 
+
+def radial_deadzone(x, y, centre_x=0.0, centre_y=0.0, deadzone=0.05):
+    """Subtract a measured resting centre, then apply a circular deadzone."""
+    x, y = x - centre_x, y - centre_y
+    magnitude = math.hypot(x, y)
+    deadzone = max(0.0, min(0.95, float(deadzone)))
+    if magnitude <= deadzone or magnitude == 0:
+        return 0.0, 0.0
+    scale = min(1.0, (magnitude - deadzone) / (magnitude * (1.0 - deadzone)))
+    return (max(-1.0, min(1.0, x * scale)),
+            max(-1.0, min(1.0, y * scale)))
+
+def denormalise(value, minimum, maximum):
+    """Convert -1..1 back to the raw ABS range, respecting its midpoint."""
+    midpoint = (minimum + maximum) / 2.0
+    span = (maximum - midpoint) if value >= 0 else (midpoint - minimum)
+    return int(round(max(minimum, min(maximum, midpoint + value * span))))
+
+def ioctl_write(fd, request, value):
+    fcntl.ioctl(fd, request, struct.pack("i", int(value)))
+
+class VirtualController:
+    """Clone a physical evdev gamepad through uinput while correcting stick axes."""
+    UI_SET_EVBIT = 0x40045564
+    UI_DEV_CREATE = 0x5501
+    UI_DEV_DESTROY = 0x5502
+    UI_DEV_SETUP = 0x405c5503
+    UI_ABS_SETUP = 0x401c5504
+    EVIOCGRAB = 0x40044590
+    BIT_IOCTL = {1: 0x40045565, 2: 0x40045566, 3: 0x40045567,
+                 4: 0x40045568, 5: 0x4004556d, 17: 0x40045569,
+                 18: 0x4004556a, 20: 0x4004556c}
+    MAX_CODES = {1: 0x2ff, 2: 0x0f, 3: 0x3f, 4: 0x07,
+                 5: 0x10, 17: 0x0f, 18: 0x07, 20: 0x01}
+
+    def __init__(self, source, deadzone, centres):
+        self.source, self.deadzone, self.centres = source, deadzone, centres
+        self.fd = None
+        self.grabbed = False
+        self.pairs = [(ABS_X, ABS_Y)]
+        if source.right:
+            self.pairs.append(source.right)
+
+    def start(self):
+        self.fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        try:
+            supported_types = [0, 1, 2, 3, 4, 5, 17, 18, 20]
+            for event_type in supported_types:
+                if event_type == 0 or self.source.capabilities.get(event_type):
+                    ioctl_write(self.fd, self.UI_SET_EVBIT, event_type)
+            for event_type, request in self.BIT_IOCTL.items():
+                for code in self.source.capabilities.get(event_type, []):
+                    ioctl_write(self.fd, request, code)
+
+            bustype, vendor, product, version = self.source.input_id
+            name = ("StickFix Virtual " + self.source.name).encode("utf-8")[:79]
+            setup = struct.pack("=HHHH80sI", bustype, vendor, product, version, name, 0)
+            fcntl.ioctl(self.fd, self.UI_DEV_SETUP, setup)
+
+            for code, axis in self.source.axes.items():
+                abs_setup = struct.pack("=H2xiiiiii", code, axis["value"],
+                    axis["min"], axis["max"], axis.get("fuzz", 0),
+                    axis.get("flat", 0), axis.get("resolution", 0))
+                fcntl.ioctl(self.fd, self.UI_ABS_SETUP, abs_setup)
+
+            fcntl.ioctl(self.fd, self.UI_DEV_CREATE)
+            fcntl.ioctl(self.source.fd, self.EVIOCGRAB, struct.pack("i", 1))
+            self.grabbed = True
+        except Exception:
+            self.stop()
+            raise
+
+    def _corrected_pair(self, pair):
+        raw_x = self.source.axes[pair[0]]["value"]
+        raw_y = self.source.axes[pair[1]]["value"]
+        ax, ay = self.source.axes[pair[0]], self.source.axes[pair[1]]
+        x, y = normalise(raw_x, ax["min"], ax["max"]), normalise(raw_y, ay["min"], ay["max"])
+        cx, cy = self.centres.get(pair[0], 0.0), self.centres.get(pair[1], 0.0)
+        x, y = radial_deadzone(x, y, cx, cy, self.deadzone)
+        return (denormalise(x, ax["min"], ax["max"]),
+                denormalise(y, ay["min"], ay["max"]))
+
+    def forward(self, events):
+        if self.fd is None:
+            return
+        output = bytearray()
+        axis_to_pair = {code: pair for pair in self.pairs for code in pair}
+        for sec, usec, event_type, code, value in events:
+            if event_type == EV_ABS and code in axis_to_pair:
+                pair = axis_to_pair[code]
+                x, y = self._corrected_pair(pair)
+                output.extend(EVENT.pack(sec, usec, EV_ABS, pair[0], x))
+                output.extend(EVENT.pack(sec, usec, EV_ABS, pair[1], y))
+            else:
+                output.extend(EVENT.pack(sec, usec, event_type, code, value))
+        view = memoryview(output)
+        while view:
+            written = os.write(self.fd, view)
+            view = view[written:]
+
+    def stop(self):
+        if self.grabbed and self.source and self.source.fd is not None:
+            try:
+                fcntl.ioctl(self.source.fd, self.EVIOCGRAB, struct.pack("i", 0))
+            except OSError:
+                pass
+            self.grabbed = False
+        if self.fd is not None:
+            try:
+                fcntl.ioctl(self.fd, self.UI_DEV_DESTROY)
+            except OSError:
+                pass
+            os.close(self.fd)
+            self.fd = None
+
 class InputDevice:
     def __init__(self, path):
         self.path = path
@@ -50,7 +165,7 @@ class InputDevice:
                 if bit_set(bits, code):
                     raw = ioctl_read(self.fd, ioc_read(0x40 + code, ABSINFO.size), ABSINFO.size)
                     value, lo, hi, fuzz, flat, resolution = ABSINFO.unpack(raw)
-                    self.axes[code] = {"value": value, "min": lo, "max": hi}
+                    self.axes[code] = {"value": value, "min": lo, "max": hi, "fuzz": fuzz, "flat": flat, "resolution": resolution}
             if ABS_X not in self.axes or ABS_Y not in self.axes:
                 raise ValueError("No standard left-stick axes")
             self.right = ((ABS_RX, ABS_RY) if ABS_RX in self.axes and ABS_RY in self.axes
@@ -60,6 +175,11 @@ class InputDevice:
             os.close(self.fd)
             self.fd = None
             raise
+
+    @staticmethod
+    def _max_code(event_type):
+        return {1: 0x2ff, 2: 0x0f, 3: 0x3f, 4: 0x07, 5: 0x10,
+                17: 0x0f, 18: 0x07, 20: 0x01}.get(event_type, -1)
 
     def close(self):
         if self.fd is not None:
@@ -75,10 +195,14 @@ class InputDevice:
         if not data: return
         self.buffer += data
         count = len(self.buffer) // EVENT.size
+        events = []
         for i in range(count):
-            _, _, typ, code, value = EVENT.unpack_from(self.buffer, i * EVENT.size)
+            event = EVENT.unpack_from(self.buffer, i * EVENT.size)
+            _, _, typ, code, value = event
             if typ == EV_ABS and code in self.axes: self.axes[code]["value"] = value
+            events.append(event)
         self.buffer = self.buffer[count * EVENT.size:]
+        return events
 
     def axis(self, code):
         a = self.axes[code]
@@ -94,7 +218,7 @@ def discover():
             d = InputDevice(path)
             name, valid = d.name, ABS_X in d.axes and ABS_Y in d.axes
             d.close()
-            if valid and d.is_gamepad: found.append((path, name))
+            if valid and d.is_gamepad and not name.lower().startswith("stickfix virtual "): found.append((path, name))
         except (OSError, ValueError): pass
     return found
 
@@ -125,6 +249,10 @@ class Window(Gtk.ApplicationWindow):
         super().__init__(application=app, title="StickFix")
         self.set_default_size(820, 640); self.set_border_width(18)
         self.device, self.devices, self.started, self.report = None, [], None, None
+        self.correction = None
+        self.centres = {}
+        self.calibration_started = None
+        self.calibration_samples = {"lx": [], "ly": [], "rx": [], "ry": []}
         self.duration = 10.0
         self.samples = self.empty_samples()
         self.install_css()
@@ -132,7 +260,7 @@ class Window(Gtk.ApplicationWindow):
         header = Gtk.Box(spacing=10); root.pack_start(header, False, False, 0)
         titlebox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         title = Gtk.Label(); title.set_markup('<span size="xx-large" weight="bold">StickFix</span>'); title.set_xalign(0)
-        subtitle = Gtk.Label(label="Controller diagnostics · read-only"); subtitle.set_xalign(0); subtitle.get_style_context().add_class("muted")
+        subtitle = Gtk.Label(label="Controller diagnostics · live drift correction"); subtitle.set_xalign(0); subtitle.get_style_context().add_class("muted")
         titlebox.pack_start(title, False, False, 0); titlebox.pack_start(subtitle, False, False, 0)
         header.pack_start(titlebox, True, True, 0)
         self.status = Gtk.Label(label="Searching…"); self.status.get_style_context().add_class("status"); header.pack_end(self.status, False, False, 0)
@@ -150,17 +278,84 @@ class Window(Gtk.ApplicationWindow):
         buttons = Gtk.Box(spacing=8); panel.pack_start(buttons,False,False,0)
         self.test_btn = Gtk.Button(label="Run 10-second test"); self.test_btn.get_style_context().add_class("suggested-action"); self.test_btn.connect("clicked",self.start_test); buttons.pack_start(self.test_btn,False,False,0)
         self.report_btn = Gtk.Button(label="Export diagnostic report"); self.report_btn.set_sensitive(False); self.report_btn.connect("clicked",self.export_report); buttons.pack_start(self.report_btn,False,False,0)
+        correction_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8); correction_panel.get_style_context().add_class("panel"); root.pack_start(correction_panel,False,False,0)
+        correction_title = Gtk.Label(); correction_title.set_markup("<b>Live drift correction</b>"); correction_title.set_xalign(0); correction_panel.pack_start(correction_title,False,False,0)
+        self.correction_status = Gtk.Label(label="First calibrate the sticks with both untouched."); self.correction_status.set_xalign(0); self.correction_status.set_line_wrap(True); self.correction_status.get_style_context().add_class("muted"); correction_panel.pack_start(self.correction_status,False,False,0)
+        correction_buttons = Gtk.Box(spacing=8); correction_panel.pack_start(correction_buttons,False,False,0)
+        self.calibrate_btn = Gtk.Button(label="Calibrate centre (3 seconds)"); self.calibrate_btn.connect("clicked", self.begin_calibration); correction_buttons.pack_start(self.calibrate_btn,False,False,0)
+        self.correct_btn = Gtk.Button(label="Start live correction"); self.correct_btn.set_sensitive(False); self.correct_btn.connect("clicked", self.toggle_correction); correction_buttons.pack_start(self.correct_btn,False,False,0)
         profile = Gtk.Box(spacing=10); profile.get_style_context().add_class("panel"); root.pack_start(profile,False,False,0)
         profile.pack_start(Gtk.Label(label="Suggested software deadzone"),False,False,0)
         self.deadzone = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,0,25,.5); self.deadzone.set_value(5); self.deadzone.set_digits(1); self.deadzone.set_hexpand(True); profile.pack_start(self.deadzone,True,True,0)
         self.dz_label = Gtk.Label(label="5.0%"); profile.pack_start(self.dz_label,False,False,0)
         self.deadzone.connect("value-changed",lambda s:self.dz_label.set_text(f"{s.get_value():.1f}%"))
+        self.deadzone.connect("value-changed",lambda s:setattr(self.correction, "deadzone", s.get_value()/100.0) if self.correction else None)
         save = Gtk.Button(label="Save profile"); save.connect("clicked",self.export_profile); profile.pack_start(save,False,False,0)
         note = Gtk.Label(); note.set_line_wrap(True); note.set_xalign(0)
-        note.set_markup('<span foreground="#a9b7c9">Read-only diagnostics. StickFix does not write controller firmware or change every game automatically. A deadzone can mask minor drift, not repair worn hardware.</span>')
+        note.set_markup('<span foreground="#a9b7c9">Live correction creates a virtual controller and temporarily grabs the physical one. Keep StickFix open while playing. Stop correction or close the app to restore the physical controller. Hardware wear is not repaired.</span>')
         root.pack_start(note,False,False,0)
         self.connect("destroy",lambda *_:self.close_device())
         self.refresh(); GLib.timeout_add(35,self.poll); GLib.timeout_add_seconds(3,self.check_devices)
+
+    def begin_calibration(self, *_):
+        if not self.device:
+            self.correction_status.set_text("Connect a controller first.")
+            return
+        if self.correction:
+            self.toggle_correction()
+        self.calibration_samples = {"lx": [], "ly": [], "rx": [], "ry": []}
+        self.calibration_started = time.monotonic()
+        self.calibrate_btn.set_sensitive(False)
+        self.correct_btn.set_sensitive(False)
+        self.correction_status.set_text("Calibrating… leave both sticks completely untouched for 3 seconds.")
+
+    def finish_calibration(self):
+        self.calibration_started = None
+        samples = self.calibration_samples
+        if len(samples["lx"]) < 20:
+            self.correction_status.set_text("Not enough samples. Keep the controller connected and try again.")
+            self.calibrate_btn.set_sensitive(True)
+            return
+        self.centres = {
+            ABS_X: sum(samples["lx"]) / len(samples["lx"]),
+            ABS_Y: sum(samples["ly"]) / len(samples["ly"])
+        }
+        if samples["rx"] and self.device and self.device.right:
+            self.centres[self.device.right[0]] = sum(samples["rx"]) / len(samples["rx"])
+            self.centres[self.device.right[1]] = sum(samples["ry"]) / len(samples["ry"])
+        self.calibrate_btn.set_sensitive(True)
+        self.correct_btn.set_sensitive(True)
+        self.correction_status.set_text(
+            f"Centre captured. Left offset: {math.hypot(self.centres[ABS_X], self.centres[ABS_Y])*100:.1f}%. "
+            "Set the deadzone, then start correction."
+        )
+
+    def toggle_correction(self, *_):
+        if self.correction:
+            self.correction.stop()
+            self.correction = None
+            self.correct_btn.set_label("Start live correction")
+            self.calibrate_btn.set_sensitive(True)
+            self.correction_status.set_text("Correction stopped. Physical controller restored.")
+            return
+        if not self.device:
+            self.correction_status.set_text("Connect a controller first.")
+            return
+        if ABS_X not in self.centres or ABS_Y not in self.centres:
+            self.correction_status.set_text("Calibrate the resting centre first.")
+            return
+        try:
+            self.correction = VirtualController(self.device, self.deadzone.get_value()/100.0, self.centres)
+            self.correction.start()
+            self.correct_btn.set_label("Stop correction")
+            self.calibrate_btn.set_sensitive(False)
+            self.correction_status.set_text("Correction active. Select the StickFix Virtual controller in Steam or your game.")
+        except PermissionError:
+            self.correction = None
+            self.correction_status.set_text("Permission denied opening /dev/uinput. See the README for the udev permission setup.")
+        except OSError as exc:
+            self.correction = None
+            self.correction_status.set_text(f"Could not start virtual controller: {exc}")
 
     def install_css(self):
         css=b"window{background:#111722;color:#edf3fa}label{color:#edf3fa}.muted{color:#9aa9bb}.status{color:#75d6a2;font-weight:bold}.panel,.stick-card{background:#1b2635;border-radius:12px;padding:13px}button{padding:8px 12px}"
@@ -205,12 +400,23 @@ class Window(Gtk.ApplicationWindow):
             self.status.set_text("Could not open controller"); self.test_text.set_text(str(exc))
 
     def close_device(self):
+        if self.correction:
+            self.correction.stop(); self.correction=None
         if self.device: self.device.close(); self.device=None
 
     def poll(self):
         if self.device:
             try:
-                self.device.read(); left=self.device.stick((ABS_X,ABS_Y)); right=self.device.stick(self.device.right)
+                events = self.device.read()
+                if self.correction and events: self.correction.forward(events)
+                left=self.device.stick((ABS_X,ABS_Y)); right=self.device.stick(self.device.right)
+                if self.calibration_started is not None:
+                    self.calibration_samples["lx"].append(left[0]); self.calibration_samples["ly"].append(left[1])
+                    if right:
+                        self.calibration_samples["rx"].append(right[0]); self.calibration_samples["ry"].append(right[1])
+                    remaining = 3.0 - (time.monotonic() - self.calibration_started)
+                    self.correction_status.set_text(f"Calibrating… {max(0, remaining):.1f}s remaining. Do not touch the sticks.")
+                    if remaining <= 0: self.finish_calibration()
                 self.left_view.set_values(left); self.left_text.set_text(f"X {left[0]:+.3f}   Y {left[1]:+.3f}")
                 self.right_view.set_values(right); self.right_text.set_text(f"X {right[0]:+.3f}   Y {right[1]:+.3f}" if right else "Right-stick mapping unavailable")
                 if self.started is not None:
