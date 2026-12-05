@@ -68,7 +68,7 @@ The wizard checks that controller NVS reports locked before starting, validates 
 
 Calibration cannot repair worn potentiometers, damaged springs, dirt or other mechanical faults. Recalibrating worn hardware may make the result worse. See [the engineering status and safety notes](docs/dualSense-hardware-calibration.md).
 
-The protocol research and PyUSB dependency are credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The protocol research and reference implementations are credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Debian / Ubuntu / Linux Mint
 
@@ -83,7 +83,7 @@ Download `stickfix.flatpak` from Releases, then run `flatpak install --user stic
 The Debian package installs a udev rule granting the active desktop user access to the standard DualSense hidraw device. Unplug and reconnect the controller after installation. For Flatpak or running from source, install the rule manually:
 
 ```bash
-sudo install -Dm644 packaging/70-stickfix-dualsense.rules /usr/lib/udev/rules.d/70-stickfix-dualsense.rules
+sudo install -Dm644 packaging/70-stickfix-dualsense.rules /etc/udev/rules.d/70-stickfix-dualsense.rules
 sudo udevadm control --reload-rules
 ```
 
@@ -91,7 +91,7 @@ Then unplug and reconnect the controller. The rule uses `uaccess`; it does not m
 
 ## Run from source
 
-`sudo apt install python3 python3-gi gir1.2-gtk-3.0 python3-usb` then `python3 app/stickfix.py`.
+`sudo apt install python3 python3-gi gir1.2-gtk-3.0` then `python3 app/stickfix.py`.
 
 ## Tests
 
