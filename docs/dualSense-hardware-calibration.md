@@ -16,7 +16,7 @@
 6. Saving sends the NVS unlock command once, then the lock command. If the lock response is uncertain, the app marks NVS state unknown and stops; unlock is never retried.
 7. The app queries NVS again and reports completion only if it reports locked.
 
-The app discovers the HID interface by locating the standard USB input endpoint (0x84), claims that interface, and uses the same interface index for feature reports. It closes the evdev handle before claiming USB, then reopens the input device when the wizard exits. The range phase reads the DualSense USB input report and requires all four stick axes to reach both ends of their travel, with at least 100 samples over a minimum 15-second capture.
+The app discovers the standard DualSense through Linux hidraw raw-device information and opens its hidraw node. It uses HIDIOCGFEATURE/HIDIOCSFEATURE ioctls for complete descriptor-sized feature reports, while leaving the kernel usbhid/PlayStation driver attached. Stick input is read from the same hidraw node; no USB interface is detached or claimed. The range phase requires all four stick axes to reach both ends of their travel, with at least 100 samples over a minimum 15-second capture.
 
 ## Protocol references
 
@@ -38,4 +38,4 @@ These projects reverse-engineer undocumented Sony controller commands. The origi
 
 ## Tests
 
-The mocked protocol tests verify packet construction, response matching, supported-device rejection, centre/range state transitions, NVS status gating, single unlock, lock sequence and USB cleanup. They do not prove behavior on a physical controller.
+The mocked protocol tests verify packet construction, response matching, supported-device rejection, centre/range state transitions, NVS status gating, single unlock, lock sequence and hidraw cleanup. They do not prove behavior on a physical controller.
