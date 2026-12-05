@@ -1,0 +1,19 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GTK runtime for existing application tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi gir1.2-gtk-3.0 python3-usb
+      - name: Run unit tests
+        run: |
+          /usr/bin/python3 -m py_compile app/stickfix.py app/dualsense_calibration.py app/hardware_wizard.py
+          /usr/bin/python3 -m unittest discover -s tests -v

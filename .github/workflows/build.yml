@@ -15,9 +15,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y python3 python3-gi gir1.2-gtk-3.0 dpkg-dev
+        run: sudo apt-get update && sudo apt-get install -y python3 python3-gi gir1.2-gtk-3.0 python3-usb dpkg-dev
       - name: Run tests
-        run: python3 -m py_compile app/stickfix.py && python3 -m unittest discover -s tests -v
+        run: python3 -m py_compile app/stickfix.py app/dualsense_calibration.py app/hardware_wizard.py && python3 -m unittest discover -s tests -v
       - name: Build Debian package
         run: chmod +x packaging/build-deb.sh packaging/stickfix-launcher.sh && ./packaging/build-deb.sh
       - uses: actions/upload-artifact@v4

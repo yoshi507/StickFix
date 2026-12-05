@@ -6,7 +6,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, Gdk, GLib
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 EV_ABS = 3
 ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ = 0, 1, 2, 3, 4, 5
 AXES = (ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ)
@@ -277,7 +277,7 @@ class Window(Gtk.ApplicationWindow):
         header = Gtk.Box(spacing=10); root.pack_start(header, False, False, 0)
         titlebox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         title = Gtk.Label(); title.set_markup('<span size="xx-large" weight="bold">StickFix</span>'); title.set_xalign(0)
-        subtitle = Gtk.Label(label="Controller diagnostics · live drift correction"); subtitle.set_xalign(0); subtitle.get_style_context().add_class("muted")
+        subtitle = Gtk.Label(label="Controller diagnostics · software correction · hardware calibration"); subtitle.set_xalign(0); subtitle.get_style_context().add_class("muted")
         titlebox.pack_start(title, False, False, 0); titlebox.pack_start(subtitle, False, False, 0)
         header.pack_start(titlebox, True, True, 0)
         self.status = Gtk.Label(label="Searching…"); self.status.get_style_context().add_class("status"); header.pack_end(self.status, False, False, 0)
@@ -299,6 +299,9 @@ class Window(Gtk.ApplicationWindow):
         correction_title = Gtk.Label(); correction_title.set_markup("<b>Live drift correction</b>"); correction_title.set_xalign(0); correction_panel.pack_start(correction_title,False,False,0)
         self.correction_status = Gtk.Label(label="First calibrate the sticks with both untouched."); self.correction_status.set_xalign(0); self.correction_status.set_line_wrap(True); self.correction_status.get_style_context().add_class("muted"); correction_panel.pack_start(self.correction_status,False,False,0)
         correction_buttons = Gtk.Box(spacing=8); correction_panel.pack_start(correction_buttons,False,False,0)
+        self.hardware_btn = Gtk.Button(label="Recalibrate controller hardware (PS5)")
+        self.hardware_btn.connect("clicked", self.hardware_calibration)
+        correction_buttons.pack_start(self.hardware_btn, False, False, 0)
         self.calibrate_btn = Gtk.Button(label="Calibrate centre (3 seconds)"); self.calibrate_btn.connect("clicked", self.begin_calibration); correction_buttons.pack_start(self.calibrate_btn,False,False,0)
         self.correct_btn = Gtk.Button(label="Start live correction"); self.correct_btn.set_sensitive(False); self.correct_btn.connect("clicked", self.toggle_correction); correction_buttons.pack_start(self.correct_btn,False,False,0)
         profile = Gtk.Box(spacing=10); profile.get_style_context().add_class("panel"); root.pack_start(profile,False,False,0)
@@ -313,6 +316,18 @@ class Window(Gtk.ApplicationWindow):
         root.pack_start(note,False,False,0)
         self.connect("destroy",lambda *_:self.close_device())
         self.refresh(); GLib.timeout_add(35,self.poll); GLib.timeout_add_seconds(3,self.check_devices)
+
+    def hardware_calibration(self, *_):
+        if self.correction:
+            self.toggle_correction()
+        from hardware_wizard import run_hardware_calibration
+        self.hardware_btn.set_sensitive(False)
+        self.close_device()
+        try:
+            run_hardware_calibration(self, on_status=lambda value: self.status.set_text(value))
+        finally:
+            self.hardware_btn.set_sensitive(True)
+            self.refresh()
 
     def begin_calibration(self, *_):
         if not self.device:
@@ -375,7 +390,7 @@ class Window(Gtk.ApplicationWindow):
             self.correction_status.set_text(f"Could not start virtual controller: {exc}")
 
     def install_css(self):
-        css=b"window{background:#111722;color:#edf3fa}label{color:#edf3fa}.muted{color:#9aa9bb}.status{color:#75d6a2;font-weight:bold}.panel,.stick-card{background:#1b2635;border-radius:12px;padding:13px}button{padding:8px 12px}"
+        css=b"window,dialog,messagedialog{background-color:#111722;color:#edf3fa}label,messagedialog label{color:#edf3fa}.muted{color:#9aa9bb}.status{color:#75d6a2;font-weight:bold}.panel,.stick-card{background:#1b2635;border-radius:12px;padding:13px}button{color:#17202c;background-color:#dbe5f1;background-image:none;border:1px solid #7d91a8;border-radius:6px;padding:8px 12px}button label{color:#17202c}button:hover{background-color:#c5d6e8}button:active{background-color:#aebfd2}button:disabled{color:#657386;background-color:#263345;border-color:#3b4a5d}button:disabled label{color:#9aa9bb}"
         p=Gtk.CssProvider(); p.load_from_data(css); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(),p,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
     def card(self,name):
