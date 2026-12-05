@@ -270,7 +270,7 @@ class DualSenseCalibration:
             self.unlocked = True
         except Exception as exc:
             self.nvs_unknown = True
-            raise CalibrationError("NVS unlock could not be confirmed. Stop; do not unplug or retry.") from exc
+            raise CalibrationError("NVS unlock could not be confirmed. Memory state is unknown. Do not retry; power the controller off (hold PS for 10 seconds) before reconnecting.") from exc
 
         try:
             self._nvs_command(1)
@@ -278,7 +278,7 @@ class DualSenseCalibration:
         except Exception as lock_error:
             self.nvs_unknown = True
             raise CalibrationError(
-                "NVS lock could not be confirmed. Stop; do not retry or start another calibration."
+                "NVS lock could not be confirmed; memory state is unknown. Do not retry or start another calibration. Power the controller off (hold PS for 10 seconds) before reconnecting."
             ) from lock_error
 
         status = self.query_nvs_status()
