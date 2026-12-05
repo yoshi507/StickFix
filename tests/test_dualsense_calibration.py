@@ -108,6 +108,8 @@ class ProtocolTests(unittest.TestCase):
 
     def test_status_query_is_read_only(self):
         self.assertEqual(self.session.query_nvs_status().state, "locked")
+        gets = [c for c in self.usb.calls if c[1] == 0x01]
+        self.assertEqual(gets[0][2], 0x0381, "GET_REPORT must request Feature report type 3")
         writes = [c for c in self.usb.calls if c[1] == 0x09]
         self.assertEqual(len(writes), 1)
         self.assertEqual(writes[0][4], bytes((0x80, 3, 3)))
