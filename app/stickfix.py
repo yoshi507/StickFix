@@ -402,6 +402,12 @@ class Window(Gtk.ApplicationWindow):
     def close_device(self):
         if self.correction:
             self.correction.stop(); self.correction=None
+        if hasattr(self, "correct_btn"):
+            self.correct_btn.set_label("Start live correction")
+            self.correct_btn.set_sensitive(False)
+        if hasattr(self, "calibrate_btn"):
+            self.calibrate_btn.set_sensitive(True)
+        self.centres = {}
         if self.device: self.device.close(); self.device=None
 
     def poll(self):
