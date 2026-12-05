@@ -27,6 +27,8 @@ class FakeUsb:
                 self.nvs = NVS_UNLOCKED
             elif data[:3] == bytes((0x80, 3, 1)):
                 self.nvs = NVS_LOCKED
+            elif data[:3] == bytes((0x82, 1, 1)) and data[3] == 2:
+                self.calibration_reply = bytes((0x83, 1, 2, 1, 1))
             elif data[:3] == bytes((0x82, 2, 1)):
                 self.calibration_reply = bytes((0x83, 1, data[3], 1, 2))
             elif data[:3] == bytes((0x82, 2, 2)):
