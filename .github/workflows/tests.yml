@@ -15,5 +15,5 @@ jobs:
           sudo apt-get install -y python3-gi gir1.2-gtk-3.0 python3-usb
       - name: Run unit tests
         run: |
-          /usr/bin/python3 -m py_compile app/stickfix.py app/dualsense_calibration.py app/hardware_wizard.py
+          /usr/bin/python3 -m py_compile app/stickfix.py app/dualsense_calibration.py app/hardware_wizard.py app/dualsense_rumble.py app/drift_history.py
           /usr/bin/python3 -m unittest discover -s tests -v

@@ -8,6 +8,9 @@ Native Linux controller diagnostics and live stick-drift correction.
 - **Live correction mode:** calibrates the resting stick centre, creates a virtual controller through Linux uinput, and applies a configurable radial deadzone to the left and right sticks.
 - Forwards buttons, triggers, hats, and supported controller input events to the virtual controller.
 - Exports JSON diagnostic reports and software deadzone profiles.
+- **Drift history:** every drift test and centre calibration is recorded locally (in the XDG data directory) and graphed over time, so worsening drift is visible across weeks.
+- **Rumble test (DualSense USB):** strong/weak motor sliders with a test button that stops automatically after 2 seconds, sent as a hidraw output report.
+- **Rumble passthrough:** while live correction is running, the StickFix Virtual controller advertises force feedback (`FF_RUMBLE`) and game rumble is forwarded to the physical DualSense motors.
 - No telemetry, accounts, background services, or network access.
 - Experimental guided persistent hardware calibration for standard DualSense over USB.
 
@@ -48,13 +51,13 @@ Then **log out and back in** (or reboot). Flatpak additionally needs host device
 
 - This is software compensation, not a physical repair. Worn potentiometers or damaged hardware remain worn.
 - The app must stay open while correction is active.
-- The first correction release forwards ordinary input events; force-feedback/rumble passthrough is not yet implemented.
+- Force-feedback passthrough covers `FF_RUMBLE` effects to a standard wired DualSense only; periodic/constant effects, adaptive triggers, gyro/touchpad forwarding and Bluetooth rumble are not implemented. Rumble passthrough and the rumble test are verified with mock-hidraw tests; they still need validation on a real controller.
 - Some games or launchers may need you to select the virtual controller explicitly.
 - The Flatpak needs host device access for evdev and uinput; its manifest requests `--device=all`.
 
 ## Persistent DualSense hardware calibration
 
-StickFix 0.3.8 uses Linux hidraw feature-report ioctls for hardware calibration and correctly validates the controller's begin, sample and finish replies. It leaves the kernel PlayStation HID driver attached and reads full descriptor-sized feature reports. The guided hardware-calibration wizard supports the **standard wired DualSense** (USB `054c:0ce6`). DualSense Edge, DualShock 4, Bluetooth and third-party controllers are not supported.
+StickFix 0.3.9 uses Linux hidraw feature-report ioctls for hardware calibration and correctly validates the controller's begin, sample and finish replies. It leaves the kernel PlayStation HID driver attached and reads full descriptor-sized feature reports. The guided hardware-calibration wizard supports the **standard wired DualSense** (USB `054c:0ce6`). DualSense Edge, DualShock 4, Bluetooth and third-party controllers are not supported.
 
 1. Run the ordinary drift test first.
 2. Select **Recalibrate controller hardware (PS5)**.
@@ -72,11 +75,17 @@ The protocol research and reference implementations are credited in [THIRD_PARTY
 
 ## Debian / Ubuntu / Linux Mint
 
-Download the `.deb` from [GitHub Releases](https://github.com/yoshi507/StickFix/releases), then run `sudo apt install ./stickfix_0.3.8_all.deb`.
+Download the `.deb` from [GitHub Releases](https://github.com/yoshi507/StickFix/releases), then run `sudo apt install ./stickfix_0.3.9_all.deb`.
 
 ## Flatpak
 
 Download `stickfix.flatpak` from Releases, then run `flatpak install --user stickfix.flatpak` and `flatpak run io.github.yoshi507.StickFix`.
+
+## Rumble and drift history
+
+The rumble test and passthrough use the same DualSense hidraw access as hardware calibration (the udev rule below, included in the .deb). Only the two motor fields of the output report are set; lightbar, LEDs and adaptive triggers are untouched. Test rumble always auto-stops after 2 seconds, passthrough effects stop at their replay length, and no burst can run longer than 10 seconds even if a game never sends a stop.
+
+Drift history is stored locally at `$XDG_DATA_HOME/stickfix/drift-history.json` (usually `~/.local/share/stickfix/drift-history.json`), capped at the most recent 500 measurements. Nothing is uploaded. Use **Clear history** in the app to delete it.
 
 ## USB permissions
 

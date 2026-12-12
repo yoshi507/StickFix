@@ -18,7 +18,7 @@ jobs:
       - name: Install dependencies
         run: sudo apt-get update && sudo apt-get install -y python3 python3-gi gir1.2-gtk-3.0 dpkg-dev
       - name: Run tests
-        run: python3 -m py_compile app/stickfix.py app/dualsense_calibration.py app/hardware_wizard.py && python3 -m unittest discover -s tests -v
+        run: python3 -m py_compile app/stickfix.py app/dualsense_calibration.py app/hardware_wizard.py app/dualsense_rumble.py app/drift_history.py && python3 -m unittest discover -s tests -v
       - name: Build Debian package
         run: chmod +x packaging/build-deb.sh packaging/stickfix-launcher.sh && ./packaging/build-deb.sh
       - uses: actions/upload-artifact@v4
@@ -41,7 +41,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: {name: stickfix-flatpak, path: dist/*.flatpak}
   release:
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-v0.3.8]'))
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-v0.3.9]'))
     needs: [test-and-deb, flatpak]
     runs-on: ubuntu-24.04
     steps:
@@ -51,8 +51,8 @@ jobs:
         with: {name: stickfix-flatpak, path: dist}
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'v0.3.8' || github.ref_name }}
+          tag_name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'v0.3.9' || github.ref_name }}
           target_commitish: ${{ github.sha }}
-          name: StickFix v0.3.8 — DualSense calibration response fix
+          name: StickFix v0.3.9 — Rumble test/passthrough and drift history
           files: dist/*
           generate_release_notes: true
