@@ -1,12 +1,16 @@
 """GTK workflow for guarded, persistent DualSense hardware recalibration."""
 from __future__ import annotations
 
+import json
 import time
 import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GLib
 
-from dualsense_calibration import CalibrationError, DualSenseCalibration, UnsafeState
+from dualsense_calibration import (
+    CalibrationError, CalibrationVerification, DualSenseCalibration, UnsafeState,
+    make_calibration_backup, parse_calibration_backup,
+)
 
 
 def _message(parent, title, body, buttons=Gtk.ButtonsType.OK, kind=Gtk.MessageType.INFO, custom_buttons=None):
@@ -100,6 +104,149 @@ StickFix is reading the controller's USB input stream. Finish unlocks only after
     return response == Gtk.ResponseType.OK
 
 
+def _identity_lines(session):
+    """Best-effort firmware/identity + battery + current calibration values."""
+    firmware = session.read_firmware_info()
+    serial = session.read_serial_number()
+    battery = session.read_battery()
+    values = session.read_calibration_values()
+    lines = [firmware.describe()]
+    lines.append(f"Serial {serial}" if serial else "Serial not reported by firmware")
+    lines.append(battery.describe().capitalize() if battery else "Battery level unreadable")
+    lines.append("Current calibration values: " + ", ".join(str(v) for v in values))
+    return firmware, serial, battery, values, "\n".join(lines)
+
+
+def _battery_gate(parent, battery):
+    if battery is None:
+        verdict, reason = "warn", "Battery level could not be read from the controller."
+    else:
+        verdict, reason = battery.gate()
+    if verdict == "ok":
+        return True
+    if verdict == "refuse":
+        _message(parent, "Battery check failed", reason, Gtk.ButtonsType.OK, Gtk.MessageType.ERROR)
+        return False
+    return _message(
+        parent, "Battery warning",
+        reason + "\n\nKeep the USB cable connected throughout. Continue anyway?",
+        Gtk.ButtonsType.NONE, Gtk.MessageType.WARNING,
+        custom_buttons=(("Cancel", Gtk.ResponseType.CANCEL), ("Continue", Gtk.ResponseType.OK)),
+    ) == Gtk.ResponseType.OK
+
+
+def _save_backup_file(parent, backup):
+    dialog = Gtk.FileChooserDialog(
+        title="Save calibration backup", transient_for=parent,
+        action=Gtk.FileChooserAction.SAVE)
+    dialog.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL,
+                       Gtk.STOCK_SAVE, Gtk.ResponseType.OK)
+    dialog.set_do_overwrite_confirmation(True)
+    dialog.set_current_name("stickfix-dualsense-calibration-backup.json")
+    path = None
+    if dialog.run() == Gtk.ResponseType.OK:
+        path = dialog.get_filename()
+    dialog.destroy()
+    if not path:
+        return None
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(backup, handle, indent=2)
+        handle.write("\n")
+    return path
+
+
+def export_calibration_backup(parent, on_status=None):
+    """Read identity/battery/calibration values and export a backup JSON."""
+    session = None
+    try:
+        if on_status:
+            on_status("Reading controller calibration…")
+        session = DualSenseCalibration.connect()
+        firmware, serial, battery, values, identity = _identity_lines(session)
+        backup = make_calibration_backup(values, firmware, serial)
+        path = _save_backup_file(parent, backup)
+        if not path:
+            return False
+        _message(parent, "Calibration backup saved",
+                 identity + f"\n\nSaved to {path}",
+                 Gtk.ButtonsType.OK, Gtk.MessageType.INFO)
+        return True
+    except Exception as exc:
+        _message(parent, "Backup export failed", str(exc),
+                 Gtk.ButtonsType.OK, Gtk.MessageType.ERROR)
+        return False
+    finally:
+        if session is not None:
+            session.close()
+        if on_status:
+            on_status("Ready")
+
+
+def restore_calibration_backup(parent, on_status=None):
+    """Restore a backup: write values, read-back verify, save to NVS, verify."""
+    chooser = Gtk.FileChooserDialog(
+        title="Restore calibration backup", transient_for=parent,
+        action=Gtk.FileChooserAction.OPEN)
+    chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL,
+                        Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+    path = chooser.get_filename() if chooser.run() == Gtk.ResponseType.OK else None
+    chooser.destroy()
+    if not path:
+        return False
+    session = None
+    try:
+        with open(path, encoding="utf-8") as handle:
+            backup = parse_calibration_backup(json.load(handle))
+        if on_status:
+            on_status("Checking controller before restore…")
+        session = DualSenseCalibration.connect()
+        firmware, serial, battery, current, identity = _identity_lines(session)
+        nvs = session.query_nvs_status()
+        if nvs.state != "locked":
+            raise UnsafeState(
+                f"Controller NVS is '{nvs.state}', not confirmed locked. Nothing was restored.")
+        backup_serial = (backup.get("controller") or {}).get("serial_number")
+        if backup_serial and serial and backup_serial != serial:
+            raise UnsafeState(
+                f"This backup belongs to controller {backup_serial}, but the connected "
+                f"controller is {serial}. Refusing to restore another controller's calibration.")
+        serial_note = (
+            "Serial numbers match." if backup_serial and serial else
+            "WARNING: serial could not be verified for this backup/controller pair.")
+        if not _battery_gate(parent, battery):
+            return False
+        if _message(
+            parent, "Restore this calibration?",
+            identity + f"\n\n{serial_note}\nBackup created {backup.get('created_at', 'unknown')}"
+            f"\nRestore values: " + ", ".join(str(v) for v in backup["values"])
+            + "\n\nStickFix will write these values, verify them by read-back, "
+              "save them to controller NVS, then read them back again. "
+              "This uses the same experimental protocol as calibration.",
+            Gtk.ButtonsType.NONE, Gtk.MessageType.WARNING,
+            custom_buttons=(("Cancel", Gtk.ResponseType.CANCEL),
+                            ("Restore and save", Gtk.ResponseType.OK)),
+        ) != Gtk.ResponseType.OK:
+            return False
+        if on_status:
+            on_status("Restoring calibration…")
+        verification = session.restore_calibration(backup["values"])
+        _message(parent, "Calibration restored",
+                 verification.describe()
+                 + "\n\nNVS reports locked. Power-cycle the controller and test on your PS5.",
+                 Gtk.ButtonsType.OK, Gtk.MessageType.INFO)
+        return True
+    except Exception as exc:
+        _message(parent, "Restore stopped", str(exc),
+                 Gtk.ButtonsType.OK, Gtk.MessageType.ERROR)
+        return False
+    finally:
+        if session is not None:
+            session.close()
+        if on_status:
+            on_status("Ready")
+
+
+
 def run_hardware_calibration(parent, on_status=None):
     """Run the complete centre → range → explicit persistent-save workflow."""
     session = None
@@ -115,7 +262,7 @@ def run_hardware_calibration(parent, on_status=None):
 • Put it on a stable surface; do not touch the sticks during centre capture.
 • Range calibration requires moving both sticks fully around their edges.
 • This cannot repair worn or damaged stick hardware. Calibration can make a worn stick behave worse.
-• The previous calibration cannot currently be backed up or restored by StickFix.
+• StickFix first reads the firmware identity, battery level and current calibration values, and offers to export a backup you can restore later.
 
 Continue only if you accept these risks.""",
         Gtk.ButtonsType.NONE,
@@ -135,6 +282,30 @@ Continue only if you accept these risks.""",
                 f"Controller NVS is '{nvs.state}', not confirmed locked. "
                 "No calibration was started. Power-cycle the controller and try again."
             )
+
+        firmware, serial, battery, before_values, identity = _identity_lines(session)
+        if not _battery_gate(parent, battery):
+            return False
+        backup_choice = _message(
+            parent,
+            "Controller identified",
+            identity + "\n\nExport a backup of the current calibration before changing it? "
+            "You can restore it later with 'Restore calibration backup'.",
+            Gtk.ButtonsType.NONE,
+            Gtk.MessageType.INFO,
+            custom_buttons=(("Cancel", Gtk.ResponseType.CANCEL),
+                            ("Continue without backup", Gtk.ResponseType.NO),
+                            ("Save backup first", Gtk.ResponseType.YES)),
+        )
+        if backup_choice == Gtk.ResponseType.CANCEL:
+            return False
+        if backup_choice == Gtk.ResponseType.YES:
+            saved = _save_backup_file(
+                parent, make_calibration_backup(before_values, firmware, serial))
+            if not saved:
+                return False
+            if on_status:
+                on_status(f"Backup saved to {saved}")
 
         if _message(
             parent,
@@ -194,7 +365,7 @@ StickFix will monitor all four axes and will not enable Finish until each axis r
             "Save calibration to controller memory?",
             """The centre and range calibration is now active in controller memory. It is not yet confirmed as saved permanently.
 
-Choose Save to run the controller's NVS unlock → lock sequence. StickFix will check that NVS reports locked afterwards. This verifies the memory protection state, not a byte-for-byte read-back of calibration data.
+Choose Save to run the controller's NVS unlock → lock sequence. StickFix will check that NVS reports locked afterwards, then read the calibration values back and compare them with the pre-calibration backup values.
 
 Do you want to save these calibration values?""",
             Gtk.ButtonsType.YES_NO,
@@ -210,16 +381,20 @@ Do you want to save these calibration values?""",
         if status.state != "locked":
             raise CalibrationError("Save completed without a confirmed locked NVS state.")
         if on_status:
-            on_status("Hardware calibration saved.")
+            on_status("Verifying saved calibration by read-back…")
+        verification = CalibrationVerification(
+            before_values, session.read_calibration_values())
+        if on_status:
+            on_status("Hardware calibration saved and read back.")
 
         _message(
             parent,
             "Calibration save sequence completed",
-            """The controller acknowledged the calibration steps and NVS now reports LOCKED.
-
-Disconnect safely, power-cycle the controller, then connect it to your PS5 and run a drift test. StickFix cannot independently read back the stored calibration values, so the PS5 test is the final confirmation.
-
-If the drift remains, the stick may be mechanically worn.""",
+            "The controller acknowledged the calibration steps and NVS now reports LOCKED.\n\n"
+            + verification.describe()
+            + "\n\nDisconnect safely, power-cycle the controller, then connect it to your PS5 "
+              "and run a drift test — that is the final confirmation.\n\n"
+              "If the drift remains, the stick may be mechanically worn.",
             Gtk.ButtonsType.OK,
             Gtk.MessageType.INFO,
         )

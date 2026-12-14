@@ -39,7 +39,7 @@ from dualsense_rumble import (
     ForceFeedbackPassthrough, RumbleError, parse_ff_effect,
 )
 
-VERSION = "0.3.9"
+VERSION = "0.4.0"
 EV_ABS = 3
 ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ = 0, 1, 2, 3, 4, 5
 AXES = (ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ)
@@ -540,6 +540,12 @@ class Window(Gtk.ApplicationWindow):
         self.hardware_btn = Gtk.Button(label="Recalibrate controller hardware (PS5)")
         self.hardware_btn.connect("clicked", self.hardware_calibration)
         correction_buttons.pack_start(self.hardware_btn, False, False, 0)
+        self.backup_btn = Gtk.Button(label="Export calibration backup")
+        self.backup_btn.connect("clicked", lambda *_: self.hardware_action("export_calibration_backup"))
+        correction_buttons.pack_start(self.backup_btn, False, False, 0)
+        self.restore_btn = Gtk.Button(label="Restore calibration backup")
+        self.restore_btn.connect("clicked", lambda *_: self.hardware_action("restore_calibration_backup"))
+        correction_buttons.pack_start(self.restore_btn, False, False, 0)
         self.calibrate_btn = Gtk.Button(label="Calibrate centre (3 seconds)"); self.calibrate_btn.connect("clicked", self.begin_calibration); correction_buttons.pack_start(self.calibrate_btn,False,False,0)
         self.correct_btn = Gtk.Button(label="Start live correction"); self.correct_btn.set_sensitive(False); self.correct_btn.connect("clicked", self.toggle_correction); correction_buttons.pack_start(self.correct_btn,False,False,0)
         rumble_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8); rumble_panel.get_style_context().add_class("panel"); root.pack_start(rumble_panel,False,False,0)
@@ -675,16 +681,23 @@ class Window(Gtk.ApplicationWindow):
                     "Rumble stopped automatically." if auto else "Rumble stopped.")
 
     def hardware_calibration(self, *_):
+        self.hardware_action("run_hardware_calibration")
+
+    def hardware_action(self, action_name):
         self.stop_rumble()
         if self.correction:
             self.toggle_correction()
-        from hardware_wizard import run_hardware_calibration
-        self.hardware_btn.set_sensitive(False)
+        import hardware_wizard
+        action = getattr(hardware_wizard, action_name)
+        buttons = (self.hardware_btn, self.backup_btn, self.restore_btn)
+        for button in buttons:
+            button.set_sensitive(False)
         self.close_device()
         try:
-            run_hardware_calibration(self, on_status=lambda value: self.status.set_text(value))
+            action(self, on_status=lambda value: self.status.set_text(value))
         finally:
-            self.hardware_btn.set_sensitive(True)
+            for button in buttons:
+                button.set_sensitive(True)
             self.refresh()
 
     def begin_calibration(self, *_):

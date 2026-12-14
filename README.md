@@ -57,17 +57,18 @@ Then **log out and back in** (or reboot). Flatpak additionally needs host device
 
 ## Persistent DualSense hardware calibration
 
-StickFix 0.3.9 uses Linux hidraw feature-report ioctls for hardware calibration and correctly validates the controller's begin, sample and finish replies. It leaves the kernel PlayStation HID driver attached and reads full descriptor-sized feature reports. The guided hardware-calibration wizard supports the **standard wired DualSense** (USB `054c:0ce6`). DualSense Edge, DualShock 4, Bluetooth and third-party controllers are not supported.
+StickFix 0.4.0 uses Linux hidraw feature-report ioctls for hardware calibration and correctly validates the controller's begin, sample and finish replies. It leaves the kernel PlayStation HID driver attached and reads full descriptor-sized feature reports. The guided hardware-calibration wizard supports the **standard wired DualSense** (USB `054c:0ce6`). DualSense Edge, DualShock 4, Bluetooth and third-party controllers are not supported.
 
 1. Run the ordinary drift test first.
-2. Select **Recalibrate controller hardware (PS5)**.
-3. Follow the centre-capture instructions with both sticks untouched.
-4. Rotate both sticks slowly around their full travel during the range phase. StickFix monitors the controller's USB input reports and only enables Finish after all four axes reach both ends of their travel.
-5. Explicitly confirm the NVS save step.
+2. Optionally select **Export calibration backup** to save the controller's current calibration values (with firmware identity and serial) as JSON.
+3. Select **Recalibrate controller hardware (PS5)**. The wizard reads the firmware identity (feature report `0x20`: board model, firmware version/build), serial number and actual battery level first, refuses/warns on low or error battery states, and offers a pre-calibration backup export.
+4. Follow the centre-capture instructions with both sticks untouched.
+5. Rotate both sticks slowly around their full travel during the range phase. StickFix monitors the controller's USB input reports and only enables Finish after all four axes reach both ends of their travel.
+6. Explicitly confirm the NVS save step.
 
-The wizard checks that controller NVS reports locked before starting, validates calibration responses, then performs the documented NVS unlock → lock sequence and checks that NVS reports locked again. It never retries an unlock. If the controller stops responding or the memory state is uncertain, the wizard stops rather than sending more commands.
+The wizard checks that controller NVS reports locked before starting, validates calibration responses, then performs the documented NVS unlock → lock sequence, checks that NVS reports locked again, and reads the 12 stick-module calibration values back to compare with the pre-calibration values. It never retries an unlock. If the controller stops responding or the memory state is uncertain, the wizard stops rather than sending more commands.
 
-**Important:** this is experimental reverse-engineered hardware functionality. The upstream protocol was tested on limited controller firmware and may brick a controller. StickFix cannot currently back up or restore the previous calibration, nor read back the stored calibration bytes; a locked NVS status confirms the memory protection state, not the calibration contents. Keep the controller charged and connected throughout. After the save sequence, power-cycle it and test it on the PS5.
+**Important:** this is experimental reverse-engineered hardware functionality. The upstream protocol was tested on limited controller firmware and may brick a controller. Calibration values can be backed up/exported and restored (**Restore calibration backup**: serial-match check, CRC-checked file, write → read-back verify → NVS save → read-back again), but restore uses the same experimental protocol and is not a guarantee of recovery. A locked NVS status confirms the memory protection state; the read-back confirms the live calibration values the controller reports. Keep the controller charged and connected throughout. After the save sequence, power-cycle it and test it on the PS5.
 
 Calibration cannot repair worn potentiometers, damaged springs, dirt or other mechanical faults. Recalibrating worn hardware may make the result worse. See [the engineering status and safety notes](docs/dualSense-hardware-calibration.md).
 
@@ -75,7 +76,7 @@ The protocol research and reference implementations are credited in [THIRD_PARTY
 
 ## Debian / Ubuntu / Linux Mint
 
-Download the `.deb` from [GitHub Releases](https://github.com/yoshi507/StickFix/releases), then run `sudo apt install ./stickfix_0.3.9_all.deb`.
+Download the `.deb` from [GitHub Releases](https://github.com/yoshi507/StickFix/releases), then run `sudo apt install ./stickfix_0.4.0_all.deb`.
 
 ## Flatpak
 
