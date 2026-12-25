@@ -57,7 +57,7 @@ Then **log out and back in** (or reboot). Flatpak additionally needs host device
 
 ## Persistent DualSense hardware calibration
 
-StickFix 0.4.0 uses Linux hidraw feature-report ioctls for hardware calibration and correctly validates the controller's begin, sample and finish replies. It leaves the kernel PlayStation HID driver attached and reads full descriptor-sized feature reports. The guided hardware-calibration wizard supports the **standard wired DualSense** (USB `054c:0ce6`). DualSense Edge, DualShock 4, Bluetooth and third-party controllers are not supported.
+StickFix 0.4.1 uses Linux hidraw feature-report ioctls for hardware calibration and correctly validates the controller's begin, sample and finish replies. It leaves the kernel PlayStation HID driver attached and reads full descriptor-sized feature reports. The guided hardware-calibration wizard supports the **standard wired DualSense** (USB `054c:0ce6`). DualSense Edge, DualShock 4, Bluetooth and third-party controllers are not supported.
 
 1. Run the ordinary drift test first.
 2. Optionally select **Export calibration backup** to save the controller's current calibration values (with firmware identity and serial) as JSON.
@@ -76,11 +76,22 @@ The protocol research and reference implementations are credited in [THIRD_PARTY
 
 ## Debian / Ubuntu / Linux Mint
 
-Download the `.deb` from [GitHub Releases](https://github.com/yoshi507/StickFix/releases), then run `sudo apt install ./stickfix_0.4.0_all.deb`.
+Download the `.deb` from [GitHub Releases](https://github.com/yoshi507/StickFix/releases), then run `sudo apt install ./stickfix_0.4.1_all.deb`.
+
+The `.deb` is `Architecture: all` (pure Python/GTK — no compiled
+code), so the **same file installs on x86_64 and ARM64** (Raspberry
+Pi with a 64-bit OS / arm64 Debian/Ubuntu); its dependencies
+(`python3`, `python3-gi`, `gir1.2-gtk-3.0`) are available for arm64.
+Tests now run in CI on both architectures. On a Pi the uinput/udev
+rules work the same way; log out and back in after installing.
 
 ## Flatpak
 
-Download `stickfix.flatpak` from Releases, then run `flatpak install --user stickfix.flatpak` and `flatpak run io.github.yoshi507.StickFix`.
+Download the bundle for your architecture from Releases —
+`stickfix-x86_64.flatpak` or `stickfix-aarch64.flatpak` (Raspberry
+Pi / ARM64) — then run e.g.
+`flatpak install --user stickfix-aarch64.flatpak` and
+`flatpak run io.github.yoshi507.StickFix`.
 
 ## Rumble and drift history
 

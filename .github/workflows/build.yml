@@ -12,7 +12,11 @@ permissions:
   contents: write
 jobs:
   test-and-deb:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies
@@ -21,10 +25,27 @@ jobs:
         run: python3 -m py_compile app/stickfix.py app/dualsense_calibration.py app/hardware_wizard.py app/dualsense_rumble.py app/drift_history.py && python3 -m unittest discover -s tests -v
       - name: Build Debian package
         run: chmod +x packaging/build-deb.sh packaging/stickfix-launcher.sh && ./packaging/build-deb.sh
+      - name: Verify deb is architecture-independent (installs on arm64 + amd64)
+        run: |
+          set -euo pipefail
+          DEB="$(ls dist/*.deb)"
+          dpkg-deb --info "$DEB"
+          test "$(dpkg-deb -f "$DEB" Architecture)" = "all"
+          echo "host arch: $(uname -m) / $(dpkg --print-architecture)"
       - uses: actions/upload-artifact@v7
-        with: {name: stickfix-deb, path: dist/*.deb}
+        with:
+          name: stickfix-deb-${{ matrix.os }}
+          path: dist/*.deb
   flatpak:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: x86_64
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - name: Install Flatpak builder and runtime
@@ -33,26 +54,40 @@ jobs:
           sudo apt-get install -y flatpak flatpak-builder
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user -y flathub org.gnome.Platform//51 org.gnome.Sdk//51
-      - name: Build Flatpak bundle
+      - name: Build Flatpak bundle (${{ matrix.arch }})
         run: |
-          flatpak-builder --force-clean --user --install-deps-from=flathub --repo=flatpak-repo build-dir packaging/io.github.yoshi507.StickFix.yml
+          flatpak-builder --arch=${{ matrix.arch }} --force-clean --user --install-deps-from=flathub --repo=flatpak-repo build-dir packaging/io.github.yoshi507.StickFix.yml
           mkdir -p dist
-          flatpak build-bundle flatpak-repo dist/stickfix.flatpak io.github.yoshi507.StickFix master
+          flatpak build-bundle --arch=${{ matrix.arch }} flatpak-repo dist/stickfix-${{ matrix.arch }}.flatpak io.github.yoshi507.StickFix master
+          ls -lh dist/
       - uses: actions/upload-artifact@v7
-        with: {name: stickfix-flatpak, path: dist/*.flatpak}
+        with:
+          name: stickfix-flatpak-${{ matrix.arch }}
+          path: dist/*.flatpak
   release:
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-v0.4.0]'))
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: [test-and-deb, flatpak]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v8
-        with: {name: stickfix-deb, path: dist}
+        with: {pattern: stickfix-deb-*, path: dist, merge-multiple: true}
       - uses: actions/download-artifact@v8
-        with: {name: stickfix-flatpak, path: dist}
+        with: {pattern: stickfix-flatpak-*, path: dist, merge-multiple: true}
+      - run: ls -lh dist/
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'v0.4.0' || github.ref_name }}
+          tag_name: ${{ github.ref_name }}
           target_commitish: ${{ github.sha }}
-          name: StickFix v0.4.0 — DualSense identity, battery, read-back verification, backup/restore
+          name: StickFix ${{ github.ref_name }} — Linux x86_64 + ARM64 (Raspberry Pi)
+          body: |
+            StickFix ${{ github.ref_name }}
+
+            - **`.deb` (`_all`)**: pure Python/GTK, the same file installs
+              on x86_64 and ARM64 (Raspberry Pi 64-bit / arm64
+              Debian/Ubuntu): `sudo apt install ./stickfix_*_all.deb`
+            - **Flatpak**: `stickfix-x86_64.flatpak` or
+              `stickfix-aarch64.flatpak` (ARM64/Pi)
+            - Tests + deb build verified in CI on native x86_64 and
+              arm64 runners. Not yet controller-tested on a physical Pi.
           files: dist/*
           generate_release_notes: true

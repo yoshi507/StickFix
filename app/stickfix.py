@@ -39,7 +39,7 @@ from dualsense_rumble import (
     ForceFeedbackPassthrough, RumbleError, parse_ff_effect,
 )
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 EV_ABS = 3
 ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ = 0, 1, 2, 3, 4, 5
 AXES = (ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ)
